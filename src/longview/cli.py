@@ -115,6 +115,30 @@ def build_parser() -> argparse.ArgumentParser:
     vh.add_argument("symbol")
     vh.add_argument("--since", help="start the history here instead of at the first available TTM")
     vh.add_argument("--json", action="store_true")
+
+    sn = top.add_parser("snapshot", help="write the day's structured snapshot; `snapshot diff` reports what changed")
+    sn.add_argument("--workspace", help=WS_HELP)
+    sn.add_argument("--quotes", action="append", default=[], help="quotes JSON file (repeatable)")
+    sn.add_argument("--quote", action="append", default=[], help="override SYM=price (repeatable)")
+    sn.add_argument("--home", action="append", default=[], help="home-market close SYM=price")
+    sn.add_argument("--fx", action="append", default=[], help="FX rate PAIR=rate")
+    sn.add_argument("--positions", help="holdings YAML, or a broker positions .json (adapter)")
+    sn.add_argument("--date", help="snapshot date YYYY-MM-DD (default today)")
+    sns = sn.add_subparsers(dest="cmd")
+    sd = sns.add_parser("diff", help="what changed against the previous (or a named) snapshot")
+    sd.add_argument("--date", default=argparse.SUPPRESS, help="YYYY-MM-DD (default today)")
+    sd.add_argument("--workspace", default=argparse.SUPPRESS, help=WS_HELP)
+    sd.add_argument("--against", help="earlier snapshot date to compare with (default: the previous one)")
+    sd.add_argument("--json", action="store_true")
+
+    cp = top.add_parser("charts", help="SVG charts, an HTML page and a markdown fragment from a snapshot")
+    cp.add_argument("--workspace", help=WS_HELP)
+    cp.add_argument("--date", help="snapshot date YYYY-MM-DD (default today)")
+    cp.add_argument("--out", help="output directory (default: <state_dir>/charts/<date>)")
+    cp.add_argument("--valuation", action="append", default=[],
+                    help="saved `valuation history --json` result file (repeatable); *.json in <state_dir>/valuation/ are read too")
+    cp.add_argument("--theme", choices=["auto", "light", "dark"], default="auto",
+                    help="auto follows the viewer's colour scheme (default)")
     return ap
 
 
@@ -302,9 +326,60 @@ def run_tracker(args) -> int:
     return 0
 
 
+def run_snapshot(args) -> int:
+    from . import snapshot as SN
+    cfg = _load(args)
+    if args.cmd == "diff":
+        date = T.parse_date(getattr(args, "date", None)).isoformat()
+        cur = SN.load(cfg, date)
+        against = args.against or SN.previous_date(cfg, date)
+        if not against:
+            msg = f"no earlier snapshot than {date}; nothing to compare against"
+            sys.stdout.write(json.dumps({"date": date, "against": None, "message": msg}, indent=1) + "\n" if args.json else msg + "\n")
+            return 0
+        d = SN.diff(SN.load(cfg, against), cur)
+        sys.stdout.write(json.dumps(d, indent=1) + "\n" if args.json else SN.render_diff(d))
+        return 0
+    ws = Workspace(cfg)
+    levels = ws.load_levels()
+    quotes = T.load_quotes(args.quotes, args.quote)
+    home, fx = _quote_extras(args.quotes)
+    home.update(T.kv_list(args.home))
+    fx.update(T.kv_list(args.fx))
+    today = T.parse_date(args.date)
+    state = ws.load_state()  # read only: a snapshot never advances clocks or writes state
+    positions, pos_warnings = _positions(args.positions, cfg, quotes)
+    prior = [d for d in state.get("runs", {}) if d < today.isoformat()]
+    alerts = ws.alerts_since(max(prior) if prior else None, today)
+    res = T.compute(cfg, levels, quotes, home, fx, state, today, positions, alerts)
+    res["warnings"] = pos_warnings + res["warnings"]
+    path = SN.write(cfg, SN.build(cfg, levels, res, positions))
+    print(f"snapshot {res['date']} → {path}")
+    for w in res["warnings"]:
+        print(f"warning: {w}", file=sys.stderr)
+    return 0
+
+
+def run_charts(args) -> int:
+    from . import charts as C
+    from . import snapshot as SN
+    cfg = _load(args)
+    date = T.parse_date(args.date).isoformat()
+    snap = SN.load(cfg, date)
+    assert cfg.state_dir is not None
+    vpaths = [Path(p).expanduser() for p in args.valuation] + sorted((cfg.state_dir / "valuation").glob("*.json"))
+    vals = C.load_valuation(vpaths, set(snap["names"]))
+    charts = C.build_all(snap, C.history_for(cfg, date), vals, args.theme)
+    out = Path(args.out).expanduser() if args.out else cfg.state_dir / "charts" / date
+    for p in C.write(out, snap, charts):
+        print(p)
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
-    run = {"tracker": run_tracker, "quotes": run_quotes, "edgar": run_edgar, "valuation": run_valuation}[args.group]
+    run = {"tracker": run_tracker, "quotes": run_quotes, "edgar": run_edgar, "valuation": run_valuation,
+           "snapshot": run_snapshot, "charts": run_charts}[args.group]
     try:
         return run(args)
     except ConfigError as e:
