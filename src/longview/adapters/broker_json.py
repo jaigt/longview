@@ -1,7 +1,8 @@
 """Optional input adapter: a broker's positions export.
 
 Reads {"accounts": [{"account": <identifier>, "positions": [{symbol, quantity, market_value,
-average_price, day_pnl, open_pnl}]}]}. A sleeve claims accounts listed in its `broker_accounts`
+average_price, day_pnl, open_pnl, asset_type}]}]}; `asset_type` is optional and feeds the role
+rule (config `core_asset_types`). A sleeve claims accounts listed in its `broker_accounts`
 (exact identifier match). Several accounts may feed one sleeve and are merged; accounts that map to
 no sleeve are returned in the warnings and otherwise ignored. Only the sleeve's cash_equivalents
 are cash. Nothing in the core imports this module except the CLI's --positions *.json path.
@@ -12,6 +13,7 @@ import json
 from typing import Dict, List, Optional, Tuple
 
 from ..config import Config
+from ..holdings import resolve_role
 
 
 def _add(a: Optional[float], b: Optional[float]) -> Optional[float]:
@@ -44,7 +46,8 @@ def load_broker_json(path: str, cfg: Config) -> Tuple[dict, List[str]]:
             cur = o["names"].get(sym)
             if cur is None:
                 o["names"][sym] = {"qty": qty, "mv": mv, "avg": avg, "day_pnl": p.get("day_pnl"),
-                                   "open_pnl": p.get("open_pnl")}
+                                   "open_pnl": p.get("open_pnl"),
+                                   "role": resolve_role(cfg, sym, None, p.get("asset_type"))}
             else:  # same symbol in two accounts of one sleeve: merge, share-weighted average cost
                 tq = cur["qty"] + qty
                 cur["avg"] = (cur["avg"] * cur["qty"] + avg * qty) / tq if tq else 0.0

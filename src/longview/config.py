@@ -26,11 +26,23 @@ Schema (paths are relative to the workspace root)::
         add_size: 5000              # optional: enables the "adds available" line and add math
         cash_floor: 5000            # optional, needs add_size: warn when cash after an add falls below it
         name_cap: 20000             # optional, needs add_size: warn when an add would exceed it in one name
+        portfolio: personal         # optional: one owner's money. Sleeves without it share portfolio "default"
+    core_symbols: [IDX1]            # optional: positions of these symbols have role `core` (not actively sized)
+    core_asset_types: [ETF, FUND]   # optional: broker-file positions with one of these `asset_type` values are `core`
+    portfolios:                     # optional settings per portfolio name used by a sleeve (or "default")
+      personal:
+        concentration_level: 0.10   # flag an active position at or above this share of the portfolio (default 0.10)
+        active_target: 0.60         # optional: flag when active positions exceed this share of the portfolio
     data:                           # optional; used by `quotes`, `edgar` and `valuation`
       price_provider: yfinance      # default yfinance (needs the `yfinance` extra)
       sec_contact: "Name email@example.com"  # SEC fair-access User-Agent; LONGVIEW_SEC_CONTACT overrides it
 
-The sleeve's total is its non-cash positions plus its cash; weights and headroom are against that total.
+Every position has a role. Resolution order: `role: core|active` on the position in the holdings file;
+else its symbol is in `core_symbols`; else (broker file only) its `asset_type` is in `core_asset_types`;
+else `active`. A sleeve's ceiling base is its active positions plus its cash; weights, headroom, ceiling
+flags and add math use that base, and core positions get no ceilings. A portfolio's total is active + core +
+cash across all of its sleeves; each active position is also shown as a share of that total (summed across
+sleeves when held in several). Thresholds must be between 0 and 1.
 """
 from __future__ import annotations
 
@@ -42,6 +54,8 @@ import yaml
 
 CONFIG_NAME = "longview.yaml"
 STATE_FILE = "mos-state.json"
+DEFAULT_PORTFOLIO = "default"
+PORTFOLIO_KEYS = ("concentration_level", "active_target")
 
 
 class ConfigError(Exception):
@@ -67,6 +81,14 @@ class Sleeve:
     add_size: Optional[float] = None
     cash_floor: Optional[float] = None
     name_cap: Optional[float] = None
+    portfolio: str = DEFAULT_PORTFOLIO
+
+
+@dataclass
+class Portfolio:
+    name: str
+    concentration_level: float = 0.10
+    active_target: Optional[float] = None
 
 
 @dataclass
@@ -80,6 +102,9 @@ class Config:
     aliases: Dict[str, str]
     buckets: Dict[str, Bucket]
     sleeves: Dict[str, Sleeve]
+    core_symbols: List[str] = field(default_factory=list)
+    core_asset_types: List[str] = field(default_factory=list)
+    portfolios: Dict[str, Portfolio] = field(default_factory=dict)
     state_dir: Optional[Path] = None
     price_provider: str = "yfinance"
     sec_contact: Optional[str] = None
@@ -95,6 +120,43 @@ def find_workspace(start: Path) -> Path:
 
 def _opt_float(d: dict, k: str) -> Optional[float]:
     return float(d[k]) if d.get(k) is not None else None
+
+
+def _str_list(raw: dict, key: str, norm) -> List[str]:
+    v = raw.get(key)
+    if v is None:
+        return []
+    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+        raise ConfigError(f"{CONFIG_NAME}: {key} must be a list of strings")
+    return [norm(x) for x in v]
+
+
+def _threshold(where: str, key: str, v) -> float:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1:
+        raise ConfigError(f"{where}: {key} must be a number between 0 and 1, got {v!r}")
+    return float(v)
+
+
+def _load_portfolios(raw, used: set) -> Dict[str, Portfolio]:
+    if raw is not None and not isinstance(raw, dict):
+        raise ConfigError(f"{CONFIG_NAME}: portfolios must be a mapping of portfolio name to settings")
+    out: Dict[str, Portfolio] = {}
+    for name, d in (raw or {}).items():
+        name, d = str(name), d or {}
+        if name not in used:
+            raise ConfigError(f"portfolios: '{name}' is not the portfolio of any sleeve (sleeves use: {', '.join(sorted(used))})")
+        if not isinstance(d, dict):
+            raise ConfigError(f"portfolio {name}: settings must be a mapping")
+        unknown = sorted(set(d) - set(PORTFOLIO_KEYS))
+        if unknown:
+            raise ConfigError(f"portfolio {name}: unknown key(s) {', '.join(map(str, unknown))}; allowed: {', '.join(PORTFOLIO_KEYS)}")
+        pf = Portfolio(name)
+        if d.get("concentration_level") is not None:
+            pf.concentration_level = _threshold(f"portfolio {name}", "concentration_level", d["concentration_level"])
+        if d.get("active_target") is not None:
+            pf.active_target = _threshold(f"portfolio {name}", "active_target", d["active_target"])
+        out[name] = pf
+    return out
 
 
 def load_config(root: Path) -> Config:
@@ -137,12 +199,16 @@ def load_config(root: Path) -> Config:
         sl = Sleeve(key=key, label=str(s.get("label", key)),
                     cash_equivalents=[str(c).upper() for c in s.get("cash_equivalents", [])],
                     broker_accounts=accounts, ceilings=ceilings, add_size=_opt_float(s, "add_size"),
-                    cash_floor=_opt_float(s, "cash_floor"), name_cap=_opt_float(s, "name_cap"))
+                    cash_floor=_opt_float(s, "cash_floor"), name_cap=_opt_float(s, "name_cap"),
+                    portfolio=str(s.get("portfolio") or DEFAULT_PORTFOLIO))
         if sl.add_size is None and (sl.cash_floor is not None or sl.name_cap is not None):
             raise ConfigError(f"sleeve {key}: cash_floor and name_cap need add_size")
         sleeves[key] = sl
     if not sleeves:
         raise ConfigError(f"{CONFIG_NAME}: at least one sleeve is required under `sleeves:`")
+    core_symbols = _str_list(raw, "core_symbols", lambda x: x.upper().replace("/", "."))
+    core_asset_types = _str_list(raw, "core_asset_types", str.upper)
+    portfolios = _load_portfolios(raw.get("portfolios"), {sl.portfolio for sl in sleeves.values()})
     state_dir = p("state_dir", "state")
     levels = p("levels", "levels.yaml")
     alerts = p("alerts_log", "alerts-log.md")
@@ -153,6 +219,8 @@ def load_config(root: Path) -> Config:
                   state_path=state_dir / STATE_FILE, alerts_log=alerts,
                   holdings_path=p("holdings", "holdings.yaml"),
                   aliases={str(k): str(v) for k, v in (raw.get("aliases") or {}).items()},
-                  buckets=buckets, sleeves=sleeves, state_dir=state_dir,
+                  buckets=buckets, sleeves=sleeves, core_symbols=core_symbols,
+                  core_asset_types=core_asset_types, portfolios=portfolios,
+                  state_dir=state_dir,
                   price_provider=str(data.get("price_provider") or "yfinance"),
                   sec_contact=str(contact).strip() if contact else None)

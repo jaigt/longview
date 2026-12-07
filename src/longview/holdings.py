@@ -4,10 +4,11 @@
       core:
         - {symbol: AAA, shares: 10, cost_basis: 20.00}   # cost_basis is per share
         - {symbol: MMF, shares: 500}                     # a cash-equivalent symbol: shares = dollars
+        - {symbol: IDX1, shares: 40, role: core}         # optional role: core | active (see resolve_role)
 
 Market value is shares x the quote's last price (falling back to prev_close, then cost basis;
 cash-equivalents default to $1/share). Returns {sleeve: {"invested", "cash", "total",
-"names": {SYM: {qty, mv, avg, day_pnl, open_pnl}}}}. Only the sleeve's cash_equivalents are cash.
+"names": {SYM: {qty, mv, avg, day_pnl, open_pnl, role}}}}. Only the sleeve's cash_equivalents are cash.
 """
 from __future__ import annotations
 
@@ -16,7 +17,22 @@ from typing import Dict
 
 import yaml
 
-from .config import Config
+from .config import Config, ConfigError
+
+ROLES = ("core", "active")
+
+
+def resolve_role(cfg: Config, sym: str, explicit: object = None, asset_type: object = None) -> str:
+    """explicit role on the position, else symbol in core_symbols, else asset type in core_asset_types, else active."""
+    if explicit is not None:
+        if explicit not in ROLES:
+            raise ConfigError(f"position {sym}: role must be one of {', '.join(ROLES)}, got {explicit!r}")
+        return str(explicit)
+    if sym in cfg.core_symbols:
+        return "core"
+    if asset_type and str(asset_type).upper() in cfg.core_asset_types:
+        return "core"
+    return "active"
 
 
 def load_holdings(path: Path, cfg: Config, quotes: Dict[str, dict]) -> dict:
@@ -40,7 +56,8 @@ def load_holdings(path: Path, cfg: Config, quotes: Dict[str, dict]) -> dict:
             mv = qty * last
             names[sym] = {"qty": qty, "mv": mv, "avg": cost,
                           "day_pnl": qty * (q["last"] - prev) if q.get("last") and prev else None,
-                          "open_pnl": mv - qty * cost if cost else None}
+                          "open_pnl": mv - qty * cost if cost else None,
+                          "role": resolve_role(cfg, sym, e.get("role"))}
             invested += mv
         out[key] = {"invested": invested, "cash": cash, "names": names, "total": invested + cash}
     return out
