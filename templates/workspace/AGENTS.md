@@ -33,7 +33,7 @@ Load what the task needs, not everything.
 | A number looks wrong, or a tool misbehaves | `context/known-data-gaps.md` |
 | Trips that fired after the close | `alerts-log.md` (written only by the CLI) |
 | Prior research on anything | `research/`; check a note's `status` before citing it |
-| Frontmatter schemas, file names, brief layout | `conventions.md` |
+| Frontmatter schemas, file names, brief layout, citing evidence, the review finding schema | `conventions.md` |
 | What yesterday's brief said | only the read (above the rule) of the latest file in `briefs/` |
 
 ## Which command owns which number
@@ -50,15 +50,18 @@ Load what the task needs, not everything.
 | Annual fundamentals: revenue, margins, EPS, free cash flow, ROIC | `longview edgar fundamentals SYM` |
 | Recent material filings (a clean run is a verified negative) | `longview edgar filings` |
 | Trailing P/E at past dates; P/E percentile in the name's own history | `longview valuation pe-at` / `longview valuation history` |
+| Price change against trailing-EPS change over a span, and its divergence class (thresholds printed with the table) | `longview screen divergence` |
 | Reviews due | `longview journal due` |
 | Is the workspace consistent; is a brief within budget and sourced | `longview validate [--brief PATH]` |
 
 **Never do arithmetic the CLI can do.** If a number is one the table above produces, run the command and
 quote its output. Do not compute a distance, weight, percentage, clock, multiple or sum by hand, and do
 not adjust a CLI number. If no command produces a number you need, say it is unverified and log the gap;
-do not estimate it. The data commands record every value they fetch in `state/evidence.jsonl`, and
-every number in a brief's read must be found there or in that day's output in `state/tracker/`. A
-market or macro figure outside the backdrop set has no source, so it stays out of the read.
+do not estimate it. The exception is a fair value, which is judgment: it is derived step by step in a
+research note from inputs that each cite a command's evidence id or a primary filing. The data commands
+record every value they fetch in `state/evidence.jsonl`, and every number in a brief's read must be
+found there or in that day's output in `state/tracker/`. A market or macro figure outside the backdrop
+set has no source, so it stays out of the read.
 
 ## The daily run
 

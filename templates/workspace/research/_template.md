@@ -1,5 +1,5 @@
 ---
-type: "{{deep-dive | valuation-anchor | screen | earnings-preview | earnings | comparison | sector | thematic | methodology | one-pager | pass}}"
+type: "{{deep-dive | valuation-anchor | screen | earnings-preview | earnings | comparison | sector | thematic | methodology | one-pager | pass | review}}"
 tickers: ["{{SYMBOL}}"]
 status: active
 created: "{{YYYY-MM-DD}}"

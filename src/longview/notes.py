@@ -17,7 +17,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import yaml
 
 RESEARCH_TYPES = ("deep-dive", "valuation-anchor", "screen", "earnings-preview", "earnings", "comparison",
-                  "sector", "thematic", "methodology", "one-pager", "pass")
+                  "sector", "thematic", "methodology", "one-pager", "pass", "review")
 RESEARCH_STATUSES = ("active", "superseded", "archived")
 RESEARCH_REQUIRED = ("type", "tickers", "status", "created")
 
