@@ -1,0 +1,30 @@
+# Trip levels and fair values: canonical for every number the tracker uses. Each active name needs a
+# matching `### SYM — Name` section under `## Active` in watch-config.md that says ACTIVE and states
+# each tier level as a dollar amount and the fair label; `longview tracker check` diffs the two.
+# Arming, moving or removing a level is confirm-first.
+version: 1
+proximity_band_pct: 10   # flag a name as "near" within this % above its nearest tier
+move_flag_pct: 3         # flag a name as "moved" on a day or since-last-run move of this %
+names: {}
+# Example (invented symbol and numbers):
+#
+# names:
+#   AAA:
+#     name: Example Holdings
+#     type: ENTRY              # ADD = held, an add-zone watch · ENTRY = watch-only candidate
+#     bucket: Compounder       # a bucket from longview.yaml
+#     sleeves: [main]          # sleeves this level applies to (default: the first sleeve)
+#     status: active           # active | pending (pending names are not watched)
+#     fair: 50                 # fair value per share
+#     fair_label: "~$50"       # how the prose states it
+#     tiers:
+#       - {name: starter, level: 50}
+#       - {name: fat pitch, level: 45}
+#       # a tier resolved by a logged pass: no trip and no clock until a close <= reopen_below
+#       # - {name: starter, level: 50, resolved_by: "[[2026-03-02-AAA-pass]]", reopen_below: 44}
+#       # restart a tier's trip clock from a date (after a logged decision or a re-tier):
+#       # - {name: starter, level: 50, clock_reset: 2026-03-02}
+#     markers:                 # informational levels that never trip
+#       - {name: prior low, level: 38}
+#     no_add: []               # sleeves where a logged decision closed further adds
+#     note: "one line shown with a watch alert"

@@ -224,3 +224,56 @@ def load_config(root: Path) -> Config:
                   state_dir=state_dir,
                   price_provider=str(data.get("price_provider") or "yfinance"),
                   sec_contact=str(contact).strip() if contact else None)
+
+
+# ----------------------------------------------------------------------------- notes and briefs (validate, journal)
+BRIEF_BUDGET_DEFAULTS = {"read_words_quiet": 700, "read_words_signal": 1400, "total_words": 2500}
+
+
+@dataclass
+class NotesConfig:
+    """Where research notes, journal entries and briefs live, and the brief's word budgets.
+
+    Read from longview.yaml::
+
+        paths:
+          research: research        # research notes (default: research)
+          journal:  journal         # decision journal entries + index.md (default: journal)
+          briefs:   briefs          # daily briefs (default: briefs)
+        brief:
+          read_words_quiet: 700     # the read (above the rule) on a quiet day
+          read_words_signal: 1400   # the read on a signal day
+          total_words: 2500         # the whole file
+          ignore_terms: ["Fund 100"]  # extra names whose digits are not data (added to the built-in list)
+    """
+    research_dir: Path
+    journal_dir: Path
+    briefs_dir: Path
+    read_words_quiet: int = 700
+    read_words_signal: int = 1400
+    total_words: int = 2500
+    ignore_terms: List[str] = field(default_factory=list)
+
+
+def load_notes_config(cfg: Config) -> NotesConfig:
+    raw = yaml.safe_load((cfg.root / CONFIG_NAME).read_text()) or {}
+    paths = raw.get("paths") or {}
+    brief = raw.get("brief") or {}
+    if not isinstance(brief, dict):
+        raise ConfigError(f"{CONFIG_NAME}: brief must be a mapping")
+    unknown = sorted(set(brief) - set(BRIEF_BUDGET_DEFAULTS) - {"ignore_terms"})
+    if unknown:
+        raise ConfigError(f"{CONFIG_NAME}: brief: unknown key(s) {', '.join(map(str, unknown))}")
+    budgets = {}
+    for k, default in BRIEF_BUDGET_DEFAULTS.items():
+        v = brief.get(k, default)
+        if isinstance(v, bool) or not isinstance(v, int) or v <= 0:
+            raise ConfigError(f"{CONFIG_NAME}: brief.{k} must be a positive whole number of words, got {v!r}")
+        budgets[k] = v
+    terms = brief.get("ignore_terms") or []
+    if not isinstance(terms, list) or not all(isinstance(t, str) and t.strip() for t in terms):
+        raise ConfigError(f"{CONFIG_NAME}: brief.ignore_terms must be a list of non-empty strings")
+    return NotesConfig(research_dir=cfg.root / str(paths.get("research") or "research"),
+                       journal_dir=cfg.root / str(paths.get("journal") or "journal"),
+                       briefs_dir=cfg.root / str(paths.get("briefs") or "briefs"),
+                       ignore_terms=list(terms), **budgets)

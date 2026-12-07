@@ -339,6 +339,14 @@ def _spot_cell(r: dict) -> str:
     return fmt_money(r["spot"]) + ("" if r["spot_src"] == "quote" else f" ({r['spot_src']})")
 
 
+def empty_note(res: dict) -> str:
+    """One plain line for a run with no rows: either nothing is tracked yet, or nothing was quoted."""
+    if any(w.endswith("no quote supplied — row skipped") for w in res["warnings"]):
+        return ("No rows: no quote was supplied for any active name in the levels file. "
+                "Fetch closes with `longview quotes fetch` and pass the file with --quotes.")
+    return "No rows: the levels file has no active names yet, so there is nothing to track."
+
+
 def render_markdown(res: dict, cfg: Config) -> str:
     rows = res["rows"]
     out: List[str] = []
@@ -348,6 +356,12 @@ def render_markdown(res: dict, cfg: Config) -> str:
         out.append("> [!warning] Tracker warnings")
         for w in res["warnings"]:
             out.append(f"> - {w}")
+    if not rows:
+        out.append("")
+        out.append(empty_note(res))
+    if not any(res["sizing"].values()):
+        out.append("")
+        out.append("No positions: the holdings file is empty or absent and none were passed, so there are no sizing tables.")
 
     out.append("")
     out.append("#### Call candidates (mechanical — the read decides what is actually a call)")
@@ -381,6 +395,8 @@ def render_markdown(res: dict, cfg: Config) -> str:
     out.extend(cands if cands else ["- none"])
 
     for key, sl in cfg.sleeves.items():
+        if not rows and not res["sizing"].get(key):
+            continue  # nothing to tabulate for this sleeve; empty_note above says why
         out.append("")
         out.append(f"#### Distance-to-trip — {sl.label}")
         out.append("| Name | Type | Bucket | Spot | Δ day | Fair | vs fair | Nearest tier | Dist | Δ vs last | trip N/3 | Flag | Checklist |")
@@ -554,6 +570,8 @@ def run_watch(ws: Workspace, res: dict, append: bool) -> str:
             terse.append(f"No action — {sym} {fmt_money(r['spot'])}, {fmt_pct(n['dist'])} above the {fmt_level(n['level'])} {n['name']} trip." if n else f"No action — {sym} {fmt_money(r['spot'])}.")
     out.extend(trips)
     out.extend(terse)
+    if not res["rows"]:
+        out.append(empty_note(res))
     if res["warnings"]:
         out.append("")
         out.extend(f"warning: {w}" for w in res["warnings"])

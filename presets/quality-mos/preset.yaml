@@ -1,0 +1,6 @@
+description: "Quality-first, margin-of-safety investing: required discount scales inversely with business quality."
+# preset file -> path in the new workspace. These win over template files at the same path.
+files:
+  longview.example.yaml: longview.yaml
+  philosophy.md: context/philosophy.md
+  valuation-framework.md: context/valuation-framework.md

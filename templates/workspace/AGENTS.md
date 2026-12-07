@@ -1,0 +1,142 @@
+# AGENTS.md
+
+This folder is a long-term investing research workspace. You are the research agent working in it.
+The person makes every investment decision; you inform them. Research only: nothing here places a trade
+or moves money, and nothing you write is framed as advice.
+
+The `longview` CLI owns arithmetic, state, data fetching and validation. You own judgment and prose.
+
+## Precedence
+
+- `context/philosophy.md` wins on philosophy and guardrails.
+- Otherwise the newest dated file wins on facts, **except** where the tables below name a canonical
+  home for a fact: the canonical home wins over recency.
+- One home per fact. Link to the home; never restate its number or rule somewhere else. A fact with two
+  homes drifts.
+
+## Which file answers which question
+
+Load what the task needs, not everything.
+
+| Question | Read |
+|---|---|
+| A single name: is it cheap, what is the thesis, what would break it | its entry in `context/watchlist.md`, `context/valuation-framework.md`, its live note in `research/` |
+| Setting or challenging a fair value or margin of safety | `context/valuation-framework.md` (canonical for buckets, required margin of safety, cost of waiting) |
+| How big a position may be | `context/valuation-framework.md` → Position sizing (the rule); `longview.yaml` `buckets`/`sleeves` (the ceilings the CLI applies) |
+| Trip levels, fair values, row tags, clock resets: the numbers | `context/levels.yaml` (canonical) |
+| Anchor rationale and the on-trip checklist: the prose | `context/watch-config.md` (canonical) |
+| What is held | `holdings.yaml` (canonical) |
+| The investing lens and guardrails | `context/philosophy.md` |
+| A decision, or a review that is due | `journal/index.md` and `longview journal due` |
+| New-name ideas and their "gets interesting" levels | `context/bench.md` (canonical for the roster) |
+| Open analysis backlog | `context/research-queue.md` |
+| A number looks wrong, or a tool misbehaves | `context/known-data-gaps.md` |
+| Trips that fired after the close | `alerts-log.md` (written only by the CLI) |
+| Prior research on anything | `research/`; check a note's `status` before citing it |
+| Frontmatter schemas, file names, brief layout | `conventions.md` |
+| What yesterday's brief said | only the read (above the rule) of the latest file in `briefs/` |
+
+## Which command owns which number
+
+| Number | Command |
+|---|---|
+| Distance to each trip tier, `trip N/3` clocks, change since the last run, near / moved / quiet flags | `longview tracker render` |
+| Weights, headroom to ceilings, add math, portfolio shares | `longview tracker render` (reads `holdings.yaml`) |
+| After-close trip check; alerts-log lines | `longview tracker watch --append-alerts` |
+| Levels file agrees with its prose | `longview tracker check` |
+| Daily closes and FX rates | `longview quotes fetch` |
+| Annual fundamentals: revenue, margins, EPS, free cash flow, ROIC | `longview edgar fundamentals SYM` |
+| Recent material filings (a clean run is a verified negative) | `longview edgar filings` |
+| Trailing P/E at past dates; P/E percentile in the name's own history | `longview valuation pe-at` / `longview valuation history` |
+| Reviews due | `longview journal due` |
+| Is the workspace consistent; is a brief within budget and sourced | `longview validate [--brief PATH]` |
+
+**Never do arithmetic the CLI can do.** If a number is one the table above produces, run the command and
+quote its output. Do not compute a distance, weight, percentage, clock, multiple or sum by hand, and do
+not adjust a CLI number. If no command produces a number you need, say it is unverified and log the gap;
+do not estimate it. The data commands record every value they fetch in `state/evidence.jsonl`, and
+every number in a brief's read must be found there or in that day's tracker output.
+
+## The daily run
+
+```
+longview validate                                   # start from a consistent workspace
+longview quotes fetch                               # writes state/quotes/quotes-DATE.json
+longview tracker render --quotes state/quotes/quotes-DATE.json --commit \
+  --json state/tracker/tracker-DATE.json > state/tracker/tracker-DATE.md
+longview edgar filings                              # exit 1 means something was filed: read it
+longview journal due
+# write briefs/brief-DATE.md from briefs/_template.md, then:
+longview validate --brief briefs/brief-DATE.md      # fix every problem before saving the brief as done
+```
+
+Run `render --commit` once per brief; it persists the day's baseline and advances the clocks. The after
+close watch is `longview tracker watch --quotes ... --append-alerts`, with no model involved.
+
+## Confirm-first, and the bookkeeping carve-outs
+
+**Propose, do not make, any structural change:** adding or removing a position or watchlist name,
+arming, removing or changing a trip level or fair value, changing a bucket, a roster change on the
+bench, and the wording of any new decision-journal entry (the call and its rationale are the person's;
+you draft). Small updates you just make: fixing a stale link, updating a research note's content from new
+data, stamping a changelog line for a confirmed edit.
+
+Confirm-first keeps judgments with the person. It is not a licence to re-ask a question the record has
+already answered. These follow from a decision already made, so make them and move on:
+
+1. **Close a review that creates no new judgment.**
+   - *Falsified by the record:* a later logged decision contradicts the review's premise. Close it with
+     a pointer to that entry and a one-line reason.
+   - *Due and uncontested:* the trigger fired, the evidence answers the entry's own test, and the
+     disposition moves no position, no trip level and no anchor. Write the post-mortem into the entry
+     against every checkpoint it named, set `status: reviewed`, and roll the review date. The test is
+     mechanical: does the disposition move a number? No: close it. Yes, or the verdict is genuinely
+     contested: confirm-first.
+   - Do the work: an uncontested close answers every checkpoint, and marks any the evidence cannot
+     reach as **unanswered**, with where to get it.
+2. **Delete a number restated outside its canonical home** and link to the home instead. Changing the
+   canonical number stays confirm-first.
+3. **Do-or-kill means do.** A research-queue item that reaches 3 briefs open is worked in that brief,
+   scoped to what the live decision needs. It is never escalated as a question. The person kills items
+   at ages 0 to 2; the brief keeps that window visible.
+4. **A tier at `trip 3/3` is resolved, not asked.** A buy is a trade and stays confirm-first, so log the
+   pass in the journal naming the price or condition that reopens it, then record the clock reset in
+   `context/levels.yaml` (`clock_reset`, or `resolved_by` + `reopen_below`). See `context/watch-config.md`.
+5. **Reconcile to the broker record.** When a broker positions file shows a position appeared or
+   disappeared, that is a fact, not a decision: update `holdings.yaml` and flag the drift.
+
+**Say what you fixed.** Every carve-out change gets one line (25 words or fewer) in the brief's
+Housekeeping section: what changed, under which rule. Nothing changes silently.
+
+## Standing rules
+
+- **Unattended runs never ask and never invent a value.** Make the reasonable choice, state it, carry
+  on. A failed fetch is reported as a failure, not filled in.
+- **Files of record are not diaries.** Context files change only on a structural event (a fill, a level,
+  a roster or queue change, an item opened or closed), with one changelog line of 25 words or fewer.
+  Prices, discounts, weights and daily narrative live in `state/` and the brief.
+- **Owners stay walled off.** Sleeves in different portfolios never share a list: positions,
+  reconciliation, levels and decisions are reported per portfolio.
+- **Show the math, cite sources with links, separate fact from interpretation, flag stale or
+  low-confidence data.** Verify decision-critical numbers against filings.
+- **Log data limitations** in `context/known-data-gaps.md` instead of working around them silently.
+- **Research goes in a dated note** in `research/`, never expanded inside a brief. Never delete a
+  research note: supersede or archive it.
+- **Run `longview validate`** after editing any file of record. It exits 1 on a problem and prints one
+  line per problem with the file and the rule.
+
+## Layout
+
+```
+longview.yaml          config: paths, buckets and ceilings, sleeves, brief budgets
+AGENTS.md              this file
+conventions.md         frontmatter schemas, file names, brief layout and budgets
+holdings.yaml          positions (canonical)
+alerts-log.md          trip record; append-only, written by the CLI
+context/               files of record: philosophy, valuation-framework, levels.yaml, watch-config,
+                       watchlist, bench, research-queue, known-data-gaps
+journal/               decision journal: index.md, _template.md, one file per decision
+research/              dated research notes (_template.md)
+briefs/                daily briefs (_template.md)
+state/                 CLI-owned: tracker state, quotes, evidence log, saved tracker output
+```
