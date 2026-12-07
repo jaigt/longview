@@ -23,7 +23,9 @@ fi
 
 name=$(printf '%s' "${tool##*__}" | sed 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' | tr 'A-Z-' 'a-z_')
 readonly_prefix='^(get|list|read|search|describe|show|fetch|query|lookup|find|view|analyze|analyse|calculate|compare|scan|check|summarize|summarise|estimate|score|screen)_'
-action='(^|_)(execute|place|submit|send|create|new|open|close|cancel|modify|replace|amend|update|delete|reset|fund|run|do|make|set|add|remove|apply|simulate|paper|short|cover|trade|order|rebalance)(_|$)|execut|submit|buy|sell|rebalanc|simulat|paper_?trad|(place|create|new|send|open|close|cancel|modify|market|limit|stop)_?(order|trade|position)'
+# Unambiguous action stems match anywhere, including run together (bulkcancel, autoclose); short words
+# that also occur inside harmless names (new/news, set/asset, fund/fundamentals) match only as whole tokens.
+action='execut|place|submit|send|creat|cancel|close|modif|replac|amend|updat|delet|reset|remov|appl[yi]|simulat|liquidat|transfer|withdraw|deposit|buy|sell|rebalanc|paper_?trad|(^|_)(new|open|fund|run|do|make|set|add|paper|short|cover|trade|order)(_|$)|(new|open|market|limit|stop)_?(order|trade|position)'
 if printf '%s' "$name" | grep -Eq "$readonly_prefix" && ! printf '%s' "$name" | grep -Eq "$action"; then
   exit 0
 fi

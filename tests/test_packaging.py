@@ -131,6 +131,8 @@ def _denied(out):
     "mcp__x__portfolio_optimizer_apply", "mcp__x__simulate_trade", "mcp__x__paperTrade",
     "mcp__x__get_quote_then_execute", "mcp__x__get_placeorder", "mcp__x__get_executetrade", "mcp__x__fetch_and_buy",
     "mcp__x__list_orders_and_cancel", "mcp__x__get_portfolio_rebalanced", "mcp__x__show_sellorder",
+    "mcp__x__get_orders_bulkcancel_all", "mcp__x__get_portfolio_autoclose_all", "mcp__x__get_orders_massupdate",
+    "mcp__x__list_orders_autosubmit", "mcp__x__get_portfolio_liquidation_run",
 ])
 def test_guard_denies_by_default(workspace, plugin_root, tool):
     code, out, _ = hook("guard-trade-tools.sh", {"cwd": str(workspace), "tool_name": tool}, plugin_root)
