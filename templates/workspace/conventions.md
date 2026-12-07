@@ -66,22 +66,41 @@ pass_type: own-only-cheaper   # required when action is pass: wont-own | own-onl
 
 ## Briefs
 
-A brief is two parts in one file: **the read** (what the person reads) above a horizontal rule, and
-**the working record** (tables and one-liners, mostly CLI output) below it. Start from
-`briefs/_template.md`. Put a blank line before the rule.
+`longview daily` writes `briefs/brief-DATE.md`. It is two parts in one file: **the read** (what the
+person reads) above a horizontal rule, and **the working record** (tables and one-liners) below it.
+
+- The top of the read is a block `daily` generates between `<!-- longview:generated -->` markers: the
+  run note, any failed stage, the trip ladder and allocation charts, what changed since the previous
+  snapshot, and the market line. Below it, the agent writes `## Your calls today` and `## What moved`
+  in place of the `{{READ PENDING ...}}` placeholders, plus `## Worked today` when something was worked.
+- The working record is a `<!-- longview:record -->` block: the tracker output verbatim, market
+  context, filings, open reviews, workspace checks and the run line. After the block, the agent adds
+  only the lines that apply: Reconciliation, Research queue, Housekeeping, Sources.
+- A re-run of `daily` rewrites both blocks and the CLI frontmatter fields, and keeps everything else.
+  Write outside the blocks; an edit inside one is lost.
+- Starting a brief by hand from `briefs/_template.md` works too; keep the markers so `daily` can
+  update it.
 
 ```yaml
 ---
 type: brief               # required
 date: 2026-01-15          # required: the run date, which picks that day's tracker output
 day: quiet                # required: quiet | signal (a trip, a worked queue item, a review close, a bench crossing)
+model_free: false         # true only on a brief no agent will write: the read's placeholders and the
+                          #   `## Your calls today` requirement are waived (`longview daily --model-free`)
+failed_stages: []         # set by `daily`: stages that failed; validation fails while the list is not empty
+generated: 2026-01-15T13:20:00+00:00   # set by `daily`: when it last wrote the blocks
 ---
 ```
 
+`daily` sets `day: signal` when a tier is tripped. Raise it to `signal` yourself when you work a queue
+item, close a review or report a bench crossing; never lower it.
+
 **Budgets** (set in `longview.yaml` under `brief:`): the read is at most `read_words_quiet` words on a
 quiet day and `read_words_signal` on a signal day; the whole file is at most `total_words`. A word is a
-whitespace-separated token containing a letter or digit, outside the frontmatter and HTML comments. When
-over budget, cut prose first, never the calls list or the tables; move analysis to a research note and
+whitespace-separated token containing a letter or digit, outside the frontmatter and HTML comments. The
+generated block does not count against the read's budget; it counts toward the whole file. When over
+budget, cut prose first, never the calls list or the tables; move analysis to a research note and
 link it.
 
 **Silence rules.**
@@ -92,8 +111,9 @@ link it.
 - Research is worked in a research note; the brief carries at most 5 lines and a link.
 - One line means one line: housekeeping, bench and ledger lines are 25 words or fewer.
 
-**The number check.** Every data number in the read must be found in `state/evidence.jsonl` or in that
-day's tracker output (`state/tracker/tracker-DATE.json` or `.md`) within the rounding its display implies
+**The number check.** Every data number in the read, the generated block included, must be found in
+`state/evidence.jsonl` or in that day's output in `state/tracker/` (`tracker-DATE.json`, `tracker-DATE.md`,
+`diff-DATE.json`) within the rounding its display implies
 (`$95` covers 94.5 to 95.5; `5.2%` covers 5.15 to 5.25; a stored fraction 0.052 also counts as 5.2%).
 Signs are ignored. Not data, so never checked: dates, times, years, list numbering, queue ids (`#3`),
 link targets, filing form names (10-K), index names (S&P 500), labels touching letters (Q3, FY26, 52-week,
@@ -101,3 +121,8 @@ link targets, filing form names (10-K), index names (S&P 500), labels touching l
 Everything with a currency sign, %, decimal point, thousands comma, magnitude (k, M, B), multiple sign
 (x) or unit (pts, bps) is data, and so is any other bare number of 10 or more. Extra names whose digits
 are not data go in `brief.ignore_terms` in `longview.yaml`.
+
+**Market figures.** The read quotes the backdrop only from what `daily` recorded (the Market line and
+the Market context table: the `data.market_context` set). A sector move, commodity, spread or rate
+outside that set has no source in the workspace, so it stays out of the read; widen the set in
+`longview.yaml` if it matters every day.

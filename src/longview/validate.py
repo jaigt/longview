@@ -17,7 +17,8 @@ Rules
   placeholder          no unfilled {{...}} placeholder in a research note or journal entry
   alerts.append-only   the alerts log only grew since the last validated run
   journal.overdue      (warning) an open review whose date has passed
-  brief.*              with --brief: frontmatter, rule, read-words, total-words, placeholder, number, sources
+  brief.*              with --brief: frontmatter, rule, read, read-words, total-words, placeholder, number,
+                       sources, failed-stage (see briefcheck.py)
 """
 from __future__ import annotations
 
@@ -245,13 +246,19 @@ class Validator:
 
 
 def tracker_dir(cfg: Config) -> Path:
+    """The one home for a day's CLI output (written by `longview daily`, read by `snapshot` and here)."""
     return (cfg.state_dir or cfg.root / "state") / "tracker"
 
 
+def tracker_files(folder: Path, date) -> List[Path]:
+    """tracker-DATE.json (the result, with positions), tracker-DATE.md (the rendered tables) and
+    diff-DATE.json (what changed since the previous snapshot), in that order."""
+    return [folder / f"tracker-{date}.json", folder / f"tracker-{date}.md", folder / f"diff-{date}.json"]
+
+
 def tracker_outputs(cfg: Config, date: dt.date) -> List[Path]:
-    """That day's saved tracker output: state/tracker/tracker-DATE.json and/or .md."""
-    d = tracker_dir(cfg)
-    return [p for p in (d / f"tracker-{date}.json", d / f"tracker-{date}.md") if p.exists()]
+    """That day's saved tracker output that exists."""
+    return [p for p in tracker_files(tracker_dir(cfg), date) if p.exists()]
 
 
 def run_validate(cfg: Config, notes: NotesConfig, *, today: dt.date, brief: Optional[Path] = None,

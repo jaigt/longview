@@ -76,6 +76,11 @@ def load_quotes(paths: List[str], overrides: List[str]) -> Dict[str, Dict[str, O
                     out[sym] = {"last": float(v), "prev_close": None}
                 elif isinstance(v, dict):
                     out[sym] = {k: v.get(k) for k in _QFIELDS}
+        if isinstance(data, dict) and isinstance(data.get("prev_close"), dict):  # `quotes fetch` files
+            for sym, v in data["prev_close"].items():
+                sym = sym.upper().replace("/", ".")
+                if sym in out and isinstance(v, (int, float)):
+                    out[sym]["prev_close"] = float(v)
     for o in overrides or []:
         sym, _, price = o.partition("=")
         out.setdefault(sym.upper().replace("/", "."), {})["last"] = float(price)
@@ -300,7 +305,7 @@ def compute(cfg: Config, levels: dict, quotes: dict, home: Dict[str, float], fx:
             w["pct_of_portfolio"], w["concentrated"] = pp["pct_of_portfolio"], pp["concentrated"]
 
     return {"date": today.isoformat(), "last_commit": last_date, "rows": rows, "sizing": sizing,
-            "portfolios": portfolios,
+            "portfolios": portfolios, "positions": positions,
             "fx": fx_used, "warnings": warnings, "alerts_since_last": alerts}
 
 

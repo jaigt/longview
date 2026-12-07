@@ -1,5 +1,6 @@
 """`longview` console entry point.
 
+    daily      the day's deterministic run and the brief's working record (see daily.py)
     tracker    margin-of-safety tracker (reads saved quotes; never fetches)
     quotes     fetch regular-session closes into a dated quotes file the tracker reads
     edgar      SEC EDGAR annual fundamentals and recent material filings
@@ -18,6 +19,7 @@ from typing import List, Optional
 
 from . import tracker as T
 from .config import ConfigError, find_workspace, load_config
+from .daily import add_commands as add_daily_commands
 from .store import Workspace
 from .workspace_cli import add_commands as add_workspace_commands
 
@@ -55,6 +57,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="longview")
     top = ap.add_subparsers(dest="group", required=True)
     add_workspace_commands(top, WS_HELP)  # init, validate, journal (they set args.run)
+    add_daily_commands(top, WS_HELP)      # daily
     tp = top.add_parser("tracker", help="margin-of-safety tracker")
     tp.add_argument("--workspace", help=WS_HELP)
     sub = tp.add_subparsers(dest="cmd", required=True)
@@ -118,7 +121,8 @@ def build_parser() -> argparse.ArgumentParser:
     vh.add_argument("--since", help="start the history here instead of at the first available TTM")
     vh.add_argument("--json", action="store_true")
 
-    sn = top.add_parser("snapshot", help="write the day's structured snapshot; `snapshot diff` reports what changed")
+    sn = top.add_parser("snapshot", help="write the day's snapshot (from the saved tracker output unless --quotes is "
+                        "given); `snapshot diff` reports what changed")
     sn.add_argument("--workspace", help=WS_HELP)
     sn.add_argument("--quotes", action="append", default=[], help="quotes JSON file (repeatable)")
     sn.add_argument("--quote", action="append", default=[], help="override SYM=price (repeatable)")
@@ -344,6 +348,10 @@ def run_snapshot(args) -> int:
         return 0
     ws = Workspace(cfg)
     levels = ws.load_levels()
+    if not (args.quotes or args.quote):  # the day's saved tracker output is the source
+        path = SN.write(cfg, SN.from_tracker_output(cfg, levels, T.parse_date(args.date).isoformat()))
+        print(f"snapshot {path.stem} (from the saved tracker output) → {path}")
+        return 0
     quotes = T.load_quotes(args.quotes, args.quote)
     home, fx = _quote_extras(args.quotes)
     home.update(T.kv_list(args.home))

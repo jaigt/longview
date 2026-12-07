@@ -36,6 +36,8 @@ Schema (paths are relative to the workspace root)::
     data:                           # optional; used by `quotes`, `edgar` and `valuation`
       price_provider: yfinance      # default yfinance (needs the `yfinance` extra)
       sec_contact: "Name email@example.com"  # SEC fair-access User-Agent; LONGVIEW_SEC_CONTACT overrides it
+      market_context: {SPY: "S&P 500 ETF"}   # optional: what `daily` records for the backdrop ({} turns it off;
+                                             # absent = longview.data.market.DEFAULT)
 
 Every position has a role. Resolution order: `role: core|active` on the position in the holdings file;
 else its symbol is in `core_symbols`; else (broker file only) its `asset_type` is in `core_asset_types`;
@@ -108,6 +110,7 @@ class Config:
     state_dir: Optional[Path] = None
     price_provider: str = "yfinance"
     sec_contact: Optional[str] = None
+    market_context: Optional[Dict[str, str]] = None   # None = the built-in default set
 
 
 def find_workspace(start: Path) -> Path:
@@ -215,6 +218,13 @@ def load_config(root: Path) -> Config:
     assert state_dir is not None and levels is not None and alerts is not None
     data = raw.get("data") or {}
     contact = data.get("sec_contact")
+    market = data.get("market_context")
+    if market is not None:
+        if isinstance(market, list) and all(isinstance(x, str) for x in market):
+            market = {x: x for x in market}
+        if not isinstance(market, dict):
+            raise ConfigError(f"{CONFIG_NAME}: data.market_context must be a mapping of symbol to label (or a list of symbols)")
+        market = {str(k).upper(): str(v) for k, v in market.items()}
     return Config(root=root, levels_path=levels, prose_path=p("prose", None),
                   state_path=state_dir / STATE_FILE, alerts_log=alerts,
                   holdings_path=p("holdings", "holdings.yaml"),
@@ -223,7 +233,7 @@ def load_config(root: Path) -> Config:
                   core_asset_types=core_asset_types, portfolios=portfolios,
                   state_dir=state_dir,
                   price_provider=str(data.get("price_provider") or "yfinance"),
-                  sec_contact=str(contact).strip() if contact else None)
+                  sec_contact=str(contact).strip() if contact else None, market_context=market)
 
 
 # ----------------------------------------------------------------------------- notes and briefs (validate, journal)

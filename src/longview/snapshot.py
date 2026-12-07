@@ -1,8 +1,10 @@
 """Daily snapshot: one structured JSON file per day, and the deterministic diff between two of them.
 
-A snapshot is built from the tracker's `compute()` result for a date plus the portfolio view. Writing
-one never touches tracker state (clocks, runs, alerts); re-running a date overwrites that day's file.
-Files live at `<state_dir>/snapshots/YYYY-MM-DD.json`.
+A snapshot is built from the tracker's `compute()` result for a date plus the portfolio view. By
+default that result is the day's saved tracker output (`<state_dir>/tracker/tracker-DATE.json`,
+written by `longview daily`), so the snapshot, the charts and the brief's tables cannot disagree.
+Writing one never touches tracker state (clocks, runs, alerts); re-running a date overwrites that
+day's file. Files live at `<state_dir>/snapshots/YYYY-MM-DD.json`.
 
 Snapshot schema (version 1)::
 
@@ -117,6 +119,19 @@ def build(cfg: Config, levels: dict, res: dict, positions: dict) -> dict:
             "fx": res["fx"], "warnings": res["warnings"], "names": names,
             "holdings": {s: held[s] for s in sorted(held)},
             "sleeves": {k: sl.label for k, sl in cfg.sleeves.items()}, "portfolios": portfolios}
+
+
+def from_tracker_output(cfg: Config, levels: dict, date: str) -> dict:
+    """Build the snapshot from the day's saved tracker result (it carries the positions it used)."""
+    from .validate import tracker_dir
+    p = tracker_dir(cfg) / f"tracker-{date}.json"
+    if not p.exists():
+        raise ConfigError(f"no saved tracker output for {date} ({p}); run `longview daily --date {date}`, "
+                          "or pass --quotes to compute one here")
+    res = json.loads(p.read_text())
+    if "positions" not in res:
+        raise ConfigError(f"{p} predates saved positions; re-run `longview daily --date {date}`, or pass --quotes")
+    return build(cfg, levels, res, res["positions"])
 
 
 def write(cfg: Config, snap: dict) -> Path:

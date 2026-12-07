@@ -44,7 +44,9 @@ Load what the task needs, not everything.
 | Weights, headroom to ceilings, add math, portfolio shares | `longview tracker render` (reads `holdings.yaml`) |
 | After-close trip check; alerts-log lines | `longview tracker watch --append-alerts` |
 | Levels file agrees with its prose | `longview tracker check` |
-| Daily closes and FX rates | `longview quotes fetch` |
+| Daily closes and FX rates | `longview quotes fetch` (run by `longview daily`) |
+| Market backdrop: index ETF closes, VIX, 10-year yield, their day moves | `longview daily` (market stage) |
+| What changed since the previous snapshot | `longview daily` (`state/tracker/diff-DATE.json`) |
 | Annual fundamentals: revenue, margins, EPS, free cash flow, ROIC | `longview edgar fundamentals SYM` |
 | Recent material filings (a clean run is a verified negative) | `longview edgar filings` |
 | Trailing P/E at past dates; P/E percentile in the name's own history | `longview valuation pe-at` / `longview valuation history` |
@@ -55,23 +57,42 @@ Load what the task needs, not everything.
 quote its output. Do not compute a distance, weight, percentage, clock, multiple or sum by hand, and do
 not adjust a CLI number. If no command produces a number you need, say it is unverified and log the gap;
 do not estimate it. The data commands record every value they fetch in `state/evidence.jsonl`, and
-every number in a brief's read must be found there or in that day's tracker output.
+every number in a brief's read must be found there or in that day's output in `state/tracker/`. A
+market or macro figure outside the backdrop set has no source, so it stays out of the read.
 
 ## The daily run
 
-```
-longview validate                                   # start from a consistent workspace
-longview quotes fetch                               # writes state/quotes/quotes-DATE.json
-longview tracker render --quotes state/quotes/quotes-DATE.json --commit \
-  --json state/tracker/tracker-DATE.json > state/tracker/tracker-DATE.md
-longview edgar filings                              # exit 1 means something was filed: read it
-longview journal due
-# write briefs/brief-DATE.md from briefs/_template.md, then:
-longview validate --brief briefs/brief-DATE.md      # fix every problem before saving the brief as done
-```
+`longview daily` does everything deterministic for the day, in order, with no model involved:
 
-Run `render --commit` once per brief; it persists the day's baseline and advances the clocks. The after
-close watch is `longview tracker watch --quotes ... --append-alerts`, with no model involved.
+| Stage | What it does, and where the output lands |
+|---|---|
+| quotes | the latest session's closes and previous closes → `state/quotes/quotes-SESSION.json` |
+| market | the backdrop set in `longview.yaml` `data.market_context` (default: SPY, QQQ, IWM, VIX, 10-year yield) |
+| tracker | `state/tracker/tracker-DATE.json` and `.md`; commits the trip clocks once per date |
+| snapshot | `state/snapshots/DATE.json`, built from `tracker-DATE.json` |
+| diff | what changed since the previous snapshot → `state/tracker/diff-DATE.json` |
+| charts | trip ladder, allocation and the rest → `state/charts/DATE/` |
+| filings | material SEC filings since the last run (skipped, with the reason, without an SEC contact) |
+| reviews, checks | journal reviews due; `validate` findings on the files of record |
+| brief | `briefs/brief-DATE.md`: charts and what changed on top, the working record below the rule, the read left as a placeholder |
+
+`state/tracker/` is the one home for a day's tracker output: `daily` writes it, `longview snapshot`
+builds from it, and `validate --brief` checks the read's numbers against it and the evidence log.
+Every value the data stages fetch is in `state/evidence.jsonl`.
+
+Then an agent writes the read (the `morning-brief` skill) and runs
+`longview validate --brief briefs/brief-DATE.md`. With no agent, the file still carries the day's picture.
+
+- **Failures are loud.** Exit 1 names the failed stage, and `state/runs.jsonl` gets one line per run.
+  A failed quotes, tracker, snapshot or brief stage stops the run and writes no brief. Any other failed
+  stage is listed in the brief's `failed_stages`, and `validate --brief` fails until a re-run succeeds.
+- **Re-running a date is safe.** Clocks are committed once per date. A re-run rewrites the generated
+  blocks and keeps a written read and any lines added outside the blocks.
+- `--no-commit` writes everything under `state/dry-run/DATE/` and changes nothing else.
+  `--offline-quotes FILE` uses a saved quotes file instead of fetching. `--model-free` marks a brief
+  no agent will write, so it validates without a read.
+
+The after-close watch is `longview tracker watch --quotes ... --append-alerts`, with no model involved.
 
 ## Confirm-first, and the bookkeeping carve-outs
 
@@ -138,5 +159,6 @@ context/               files of record: philosophy, valuation-framework, levels.
 journal/               decision journal: index.md, _template.md, one file per decision
 research/              dated research notes (_template.md)
 briefs/                daily briefs (_template.md)
-state/                 CLI-owned: tracker state, quotes, evidence log, saved tracker output
+state/                 CLI-owned: tracker state, quotes, evidence log, the day's tracker output,
+                       snapshots, charts, runs log
 ```

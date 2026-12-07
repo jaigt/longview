@@ -1,7 +1,16 @@
 """Checks on a daily brief: word budgets, unfilled placeholders, and the number check.
 
-A brief is a markdown file with frontmatter (`type: brief`, `date`, `day: quiet|signal`), the read,
-then a horizontal rule (a line of three or more `-`, `*` or `_`), then the working record.
+A brief is a markdown file with frontmatter (`type: brief`, `date`, `day: quiet|signal`, optional
+`model_free`, `failed_stages`), the read, then a horizontal rule (a line of three or more `-`, `*` or
+`_`), then the working record.
+
+Blocks between `<!-- longview:generated ... -->` and `<!-- /longview:generated -->` (and the same for
+`longview:record`) are written by `longview daily`. A generated block above the rule is not counted
+against the read's word budget, but its numbers are checked like the rest of the read.
+
+The read is the agent's: unless the frontmatter says `model_free: true`, it must have a
+`## Your calls today` heading and no unfilled placeholder. A model-free brief waives both for the read
+(placeholders below the rule still fail). A non-empty `failed_stages` list always fails.
 
 Words: a word is a whitespace-separated token containing a letter or digit, counted outside the
 frontmatter and outside HTML comments. Table pipes and rule lines are not words.
@@ -41,6 +50,8 @@ RULE_RE = re.compile(r"^ {0,3}([-*_])[ \t]*(?:\1[ \t]*){2,}$")
 FENCE_RE = re.compile(r"^ {0,3}(```|~~~)")
 WORD_RE = re.compile(r"\S*[^\W_]\S*")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+GENERATED_RE = re.compile(r"<!-- longview:generated\b.*?-->.*?<!-- /longview:generated -->", re.S)
+CALLS_RE = re.compile(r"^#{2,3}\s+Your calls today\b", re.M | re.I)
 
 BUILTIN_IGNORE_TERMS = (
     "S&P 500", "S&P500", "S&P 400", "S&P 600", "S&P 100", "Nasdaq-100", "Nasdaq 100", "Russell 1000",
@@ -235,6 +246,15 @@ class Brief:
     def date(self):
         return as_date(self.fm.get("date"))
 
+    @property
+    def model_free(self) -> bool:
+        return self.fm.get("model_free") is True
+
+    @property
+    def prose(self) -> str:
+        """The read without the blocks `longview daily` generated."""
+        return GENERATED_RE.sub(lambda m: "\n" * m.group(0).count("\n"), self.read)
+
 
 def parse_brief(text: str) -> Brief:
     fm, n = split_frontmatter(text)
@@ -259,13 +279,26 @@ def count_words(text: str) -> int:
 def check_brief(text: str, *, quiet: int, signal: int, total: int, source: Optional[NumberSource],
                 ignore_terms: Iterable[str] = ()) -> Tuple[List[BriefProblem], Optional[Brief]]:
     problems: List[BriefProblem] = []
-    for n, ph in placeholders(text):
-        problems.append(BriefProblem("brief.placeholder", f"unfilled template placeholder {ph}", n))
     try:
         b = parse_brief(text)
     except FrontmatterError as e:
+        problems.extend(BriefProblem("brief.placeholder", f"unfilled template placeholder {ph}", n)
+                        for n, ph in placeholders(text))
         problems.append(BriefProblem("brief.frontmatter", str(e), 1))
         return problems, None
+    read_end = b.rule_line or (len(text.split("\n")) + 1)
+    for n, ph in placeholders(text):
+        if b.model_free and b.fm_lines < n < read_end:
+            continue  # a model-free brief has no read to fill
+        problems.append(BriefProblem("brief.placeholder", f"unfilled template placeholder {ph}", n))
+    failed = b.fm.get("failed_stages") or []
+    if failed:
+        names = ", ".join(map(str, failed)) if isinstance(failed, list) else str(failed)
+        problems.append(BriefProblem("brief.failed-stage", f"`longview daily` failed at: {names}; the brief is "
+                                     "incomplete until a re-run of `longview daily` succeeds", 1))
+    if not b.model_free and b.fm and not CALLS_RE.search(b.prose):
+        problems.append(BriefProblem("brief.read", "the read has no `## Your calls today` section (write the read, "
+                                     "or mark a brief nobody will write as `model_free: true`)"))
     if not b.fm:
         problems.append(BriefProblem("brief.frontmatter", "no frontmatter (needs type: brief, date, day)", 1))
     else:
@@ -280,7 +313,7 @@ def check_brief(text: str, *, quiet: int, signal: int, total: int, source: Optio
                                      "the whole file is treated as the read"))
     day = b.fm.get("day") if b.fm.get("day") in ("quiet", "signal") else "quiet"
     limit = signal if day == "signal" else quiet
-    words = count_words(b.read)
+    words = count_words(b.prose)
     if words > limit:
         problems.append(BriefProblem("brief.read-words", f"the read is {words} words; the {day}-day budget is {limit}"))
     whole = count_words(b.body)
@@ -294,5 +327,5 @@ def check_brief(text: str, *, quiet: int, signal: int, total: int, source: Optio
                                          f"output within rounding (±{t.tol:g})", t.line))
         if unmatched and not source.files:
             problems.append(BriefProblem("brief.sources", "no tracker output was found for the brief's date; "
-                                         "save it with `longview tracker render --json` (see AGENTS.md)"))
+                                         "`longview daily` saves it under state/tracker/ (see AGENTS.md)"))
     return problems, b

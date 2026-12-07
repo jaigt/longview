@@ -9,8 +9,12 @@ symbols. Each tracker symbol needs a completed bar dated exactly S; a home listi
 come from the latest bar on or before S (within MAX_LAG_DAYS) and its date is recorded and printed.
 Anything else is a failure: no value is written for it, and the command exits non-zero.
 
+Each tracker symbol's previous completed close is saved too (`prev_close`), so the tracker can show the
+session's day move; it is recorded as evidence like the close.
+
 The file written, state/quotes/quotes-S.json, is read by `tracker render|watch --quotes`:
-    {"date", "provider", "fetched_at", "quotes": {SYM: close}, "home": {SYM: close}, "fx": {PAIR: rate},
+    {"date", "provider", "fetched_at", "quotes": {SYM: close}, "prev_close": {SYM: close},
+     "home": {SYM: close}, "fx": {PAIR: rate},
      "detail": {SYM: {bar_date, close, role, evidence, note}}, "failures": {SYM: reason}}
 """
 from __future__ import annotations
@@ -103,7 +107,7 @@ def fetch_quotes(cfg: Config, levels: dict, provider: PriceProvider, log: Eviden
 
     out = {"date": session.isoformat(), "provider": provider.name,
            "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-           "quotes": {}, "home": {}, "fx": {}, "detail": {}, "failures": failures}
+           "quotes": {}, "prev_close": {}, "home": {}, "fx": {}, "detail": {}, "failures": failures}
 
     def accept(sym: str, bar: Bar, role: str, section: str, note: Optional[str] = None) -> None:
         field = "fx_rate" if role == "fx" else "close"
@@ -121,6 +125,10 @@ def fetch_quotes(cfg: Config, levels: dict, provider: PriceProvider, log: Eviden
         b = [x for x in bars[s] if x.date == session]
         if b and b[0].complete:
             accept(s, b[0], "tracker", "quotes")
+            prev = _latest(bars[s], session - dt.timedelta(days=1))
+            if prev is not None:
+                log.add(provider.name, s, "close", prev.close, key={"date": prev.date.isoformat()}, request=req[s])
+                out["prev_close"][s] = prev.close
         elif b:
             failures[s] = f"the {session} session has not closed yet (no final regular-session close)"
         else:

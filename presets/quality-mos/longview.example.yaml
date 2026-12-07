@@ -49,6 +49,9 @@ data:
   # SEC EDGAR asks every client to identify itself. Put your own name and email here, or set
   # LONGVIEW_SEC_CONTACT instead of keeping it in this file.
   # sec_contact: "Your Name you@example.com"
+  # The backdrop `longview daily` records for the brief (closes and day moves, in the evidence log).
+  # Absent: SPY, QQQ, IWM, ^VIX and ^TNX (the 10-year yield). {} turns it off.
+  # market_context: {SPY: "S&P 500 (SPY)", ^TNX: "10-year Treasury yield"}
 # Word budgets that `longview validate --brief` enforces. The read is everything above the brief's
 # horizontal rule; a signal day is one with a trip, a worked queue item, a review close or a bench crossing.
 brief:
