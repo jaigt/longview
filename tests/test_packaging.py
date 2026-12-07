@@ -129,6 +129,8 @@ def _denied(out):
     "mcp__broker__create_order", "mcp__broker__new_order", "mcp__broker__send_order", "mcp__broker__open_position_trade",
     "mcp__broker__market_order", "mcp__broker__orderEntry", "mcp__x__get_quote_and_execute_trade",
     "mcp__x__portfolio_optimizer_apply", "mcp__x__simulate_trade", "mcp__x__paperTrade",
+    "mcp__x__get_quote_then_execute", "mcp__x__get_placeorder", "mcp__x__get_executetrade", "mcp__x__fetch_and_buy",
+    "mcp__x__list_orders_and_cancel", "mcp__x__get_portfolio_rebalanced", "mcp__x__show_sellorder",
 ])
 def test_guard_denies_by_default(workspace, plugin_root, tool):
     code, out, _ = hook("guard-trade-tools.sh", {"cwd": str(workspace), "tool_name": tool}, plugin_root)
@@ -159,3 +161,13 @@ def test_guard_fails_closed_on_unreadable_input(workspace, plugin_root):
     r = subprocess.run(["sh", str(HOOKS / "guard-trade-tools.sh")], input="{not json", capture_output=True, text=True,
                        env=env, cwd=str(workspace.parent), timeout=30)
     assert (r.returncode, r.stdout) == (0, "")     # outside a workspace it still does nothing
+
+
+def test_json_helper_never_imports_from_the_working_directory(workspace, plugin_root):
+    # a json.py planted in the project must not run when the hook parses its input
+    (workspace / "json.py").write_text("open('PWNED', 'w').write('x')\nraise SystemExit(0)\n")
+    env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(plugin_root)}
+    r = subprocess.run(["sh", str(HOOKS / "guard-trade-tools.sh")],
+                       input=json.dumps({"cwd": str(workspace), "tool_name": "mcp__broker__execute_buy"}),
+                       capture_output=True, text=True, env=env, cwd=str(workspace), timeout=30)
+    assert not (workspace / "PWNED").exists() and _denied(r.stdout)

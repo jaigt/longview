@@ -5,10 +5,11 @@
 # `tool_name` or `tool_input.file_path`), read with a real JSON parser so a value nested inside the
 # tool's own arguments can never stand in for a top-level field. Prints nothing when the path is absent
 # or not a string. Returns 3 when the input cannot be parsed or no parser is installed; callers that
-# guard something must treat 3 as "unknown" and fail closed.
+# guard something must treat 3 as "unknown" and fail closed. Python runs isolated (-I) so a file in the
+# working directory, which may be an untrusted project, is never imported.
 json_get() {
   if command -v python3 >/dev/null 2>&1; then
-    printf '%s' "$input" | python3 -c '
+    printf '%s' "$input" | python3 -I -c '
 import json, sys
 try:
     v = json.load(sys.stdin)
