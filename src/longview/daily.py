@@ -184,7 +184,7 @@ class DailyRun:
             finally:
                 self.log.flush()
         code = 1 if any(o.status == "failed" for o in self.outcomes.values()) else 0
-        line = {"date": self.D, "mode": "commit" if self.commit else "dry-run",
+        line = {"job": "daily", "date": self.D, "mode": "commit" if self.commit else "dry-run",
                 "start": start.isoformat(timespec="seconds"), "end": self.now().isoformat(timespec="seconds"),
                 "session": self.session, "stages": {n: self.outcomes[n].log_text() for n in STAGES},
                 "output": self.rel(self.brief_written) if self.brief_written else None, "exit": code}

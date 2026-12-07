@@ -1,0 +1,121 @@
+"""The Claude Code plugin, the Cowork plugin source and the hook scripts, checked offline.
+
+The hooks are run with a stand-in `bin/longview` (CLAUDE_PLUGIN_ROOT points at a temp folder), so the
+tests check their wiring, not the CLI they call."""
+import json
+import os
+import stat
+import subprocess
+import tomllib
+from pathlib import Path
+
+import pytest
+import yaml
+
+REPO = Path(__file__).resolve().parents[1]
+HOOKS = REPO / "adapters" / "claude-code" / "hooks"
+
+
+def test_versions_and_names_agree():
+    version = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["version"]
+    cc = json.loads((REPO / ".claude-plugin" / "plugin.json").read_text())
+    cw = json.loads((REPO / "adapters" / "cowork" / "plugin" / ".claude-plugin" / "plugin.json").read_text())
+    market = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text())
+    assert cc["version"] == cw["version"] == version
+    assert cc["name"] == cw["name"] == market["plugins"][0]["name"] == "longview"
+    assert market["plugins"][0]["source"] == "./"
+
+
+def test_every_skill_folder_matches_its_name():
+    for d in (REPO / "skills").iterdir():
+        fm = yaml.safe_load((d / "SKILL.md").read_text().split("---")[1])
+        assert fm["name"] == d.name and fm["description"]
+
+
+def test_hook_commands_point_at_executable_scripts():
+    cfg = json.loads((REPO / "adapters" / "claude-code" / "hooks.json").read_text())
+    for event, groups in cfg["hooks"].items():
+        for g in groups:
+            for h in g["hooks"]:
+                rel = h["command"].replace('"${CLAUDE_PLUGIN_ROOT}"/', "")
+                p = REPO / rel
+                assert p.is_file() and p.stat().st_mode & stat.S_IXUSR, (event, rel)
+    assert (REPO / "bin" / "longview").stat().st_mode & stat.S_IXUSR
+
+
+@pytest.fixture
+def plugin_root(tmp_path):
+    """A plugin root whose bin/longview records its arguments and answers like the CLI."""
+    root = tmp_path / "plugin"
+    (root / "bin").mkdir(parents=True)
+    fake = root / "bin" / "longview"
+    fake.write_text('#!/bin/sh\necho "$@" >> "$(dirname "$0")/calls"\n'
+                    'case "$1" in\n'
+                    '  status) echo "longview · daily 2026-03-02 ok · reviews due: 1 (AAA)" ;;\n'
+                    '  validate) [ -f "$(dirname "$0")/fail" ] && { echo "context/levels.yaml: levels.bucket: bad"; exit 1; } ;;\n'
+                    'esac\nexit 0\n')
+    fake.chmod(0o755)
+    return root
+
+
+def hook(name, payload, plugin_root):
+    env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(plugin_root)}
+    r = subprocess.run(["sh", str(HOOKS / name)], input=json.dumps(payload), capture_output=True, text=True,
+                       env=env, timeout=30)
+    return r.returncode, r.stdout, r.stderr
+
+
+@pytest.fixture
+def workspace(tmp_path):
+    ws = tmp_path / "my ws"
+    (ws / "context").mkdir(parents=True)
+    (ws / "longview.yaml").write_text("version: 1\n")
+    return ws
+
+
+def test_hooks_do_nothing_outside_a_workspace(tmp_path, plugin_root):
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    for name, payload in [
+        ("validate-on-edit.sh", {"cwd": str(outside), "tool_input": {"file_path": str(outside / "x.md")}}),
+        ("guard-trade-tools.sh", {"cwd": str(outside), "tool_name": "mcp__broker__execute_buy"}),
+        ("session-status.sh", {"cwd": str(outside)}),
+    ]:
+        assert hook(name, payload, plugin_root) == (0, "", ""), name
+    assert not (plugin_root / "bin" / "calls").exists()        # the CLI was never started
+
+
+def test_validate_hook_feeds_problems_back(workspace, plugin_root):
+    payload = {"cwd": str(workspace), "tool_name": "Edit",
+               "tool_input": {"file_path": str(workspace / "context" / "levels.yaml")}}
+    assert hook("validate-on-edit.sh", payload, plugin_root) == (0, "", "")
+    (plugin_root / "bin" / "fail").write_text("")
+    code, out, err = hook("validate-on-edit.sh", payload, plugin_root)
+    assert code == 2 and "levels.bucket: bad" in err
+    assert f"validate --workspace {workspace}" in (plugin_root / "bin" / "calls").read_text()
+    rel = {"cwd": str(workspace), "tool_input": {"file_path": "context/levels.yaml"}}
+    assert hook("validate-on-edit.sh", rel, plugin_root)[0] == 2
+
+
+@pytest.mark.parametrize("tool,denied", [
+    ("mcp__defeatbeta-api__execute_buy", True), ("mcp__defeatbeta-api__execute_sell", True),
+    ("mcp__defeatbeta-api__run_rebalance", True), ("mcp__defeatbeta-api__create_portfolio", True),
+    ("mcp__broker__placeOrder", True), ("mcp__broker__get_portfolio", False),
+    ("mcp__broker__list_orders", False),
+])
+def test_guard_denies_trade_tools_inside_a_workspace(workspace, plugin_root, tool, denied):
+    code, out, _ = hook("guard-trade-tools.sh", {"cwd": str(workspace / "context"), "tool_name": tool}, plugin_root)
+    assert code == 0
+    if denied:
+        decision = json.loads(out)["hookSpecificOutput"]
+        assert decision["permissionDecision"] == "deny" and tool in decision["permissionDecisionReason"]
+    else:
+        assert out == ""
+
+
+def test_session_status_line(workspace, plugin_root):
+    code, out, _ = hook("session-status.sh", {"cwd": str(workspace / "context"), "hook_event_name": "SessionStart"},
+                        plugin_root)
+    data = json.loads(out)
+    assert code == 0 and data["systemMessage"] == "longview · daily 2026-03-02 ok · reviews due: 1 (AAA)"
+    assert data["hookSpecificOutput"]["additionalContext"] == data["systemMessage"]

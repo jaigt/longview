@@ -1,0 +1,27 @@
+{
+  "name": "longview",
+  "version": "0.1.0",
+  "description": "A long-term investing research workspace for your agent: daily brief, after-close watch, idea screens, a decision journal and a bull/bear/verifier review. Research only; it never places trades.",
+  "repository": "https://github.com/jaigt/longview",
+  "keywords": [
+    "investing",
+    "research",
+    "journal",
+    "sec-edgar"
+  ],
+  "hooks": "./adapters/claude-code/hooks.json",
+  "network": {
+    "hosts": [
+      "data.sec.gov",
+      "www.sec.gov",
+      "finance.yahoo.com",
+      "query1.finance.yahoo.com",
+      "query2.finance.yahoo.com",
+      "fc.yahoo.com",
+      "guce.yahoo.com",
+      "consent.yahoo.com",
+      "pypi.org",
+      "files.pythonhosted.org"
+    ]
+  }
+}

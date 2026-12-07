@@ -1,0 +1,12 @@
+# longview {{JOB}} for {{WORKSPACE}}. Written by `longview schedule install`; enable it yourself:
+#   systemctl --user daemon-reload && systemctl --user enable --now {{NAME}}.timer
+[Unit]
+Description=longview {{JOB}} schedule ({{WORKSPACE}})
+
+[Timer]
+# Local time. Persistent=true runs a missed job once at the next boot or wake.
+{{ON_CALENDAR}}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

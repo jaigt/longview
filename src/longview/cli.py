@@ -58,6 +58,10 @@ def build_parser() -> argparse.ArgumentParser:
     top = ap.add_subparsers(dest="group", required=True)
     add_workspace_commands(top, WS_HELP)  # init, validate, journal (they set args.run)
     add_daily_commands(top, WS_HELP)      # daily
+    from .watch import add_commands as add_watch_commands
+    add_watch_commands(top, WS_HELP)      # watch
+    from .schedule import add_commands as add_schedule_commands
+    add_schedule_commands(top, WS_HELP)   # schedule run|install|permissions
     tp = top.add_parser("tracker", help="margin-of-safety tracker")
     tp.add_argument("--workspace", help=WS_HELP)
     sub = tp.add_subparsers(dest="cmd", required=True)
@@ -89,8 +93,12 @@ def build_parser() -> argparse.ArgumentParser:
     qp = top.add_parser("quotes", help="fetch closes for the tracker")
     qp.add_argument("--workspace", help=WS_HELP)
     qs = qp.add_subparsers(dest="cmd", required=True)
-    qf = qs.add_parser("fetch", help="last regular-session daily close for every symbol the tracker needs")
+    qf = qs.add_parser("fetch", help="last regular-session daily close for every symbol the tracker needs, "
+                       "or for the symbols named (recorded as evidence only)")
+    qf.add_argument("symbols", nargs="*", help="any symbols, tracked or not: print and record their closes in the "
+                    "evidence log without writing the tracker's quotes file")
     qf.add_argument("--date", help="session date YYYY-MM-DD (default: the latest completed session)")
+    qf.add_argument("--json", action="store_true", help="with symbols: print the result as JSON")
 
     ep = top.add_parser("edgar", help="SEC EDGAR fundamentals and filings")
     ep.add_argument("--workspace", help=WS_HELP)
@@ -164,6 +172,15 @@ def run_quotes(args) -> int:
     from .data import quotes as Q
     from .data.prices import get_provider
     cfg = _load(args)
+    if args.symbols:
+        log = _evidence(cfg)
+        try:
+            res = Q.fetch_symbols(args.symbols, get_provider(cfg.price_provider), log,
+                                  date=T.parse_date(args.date) if args.date else None)
+        finally:
+            log.flush()
+        sys.stdout.write(json.dumps(res, indent=1) + "\n" if args.json else Q.render_symbols(res))
+        return 1 if res["failures"] else 0
     levels = Workspace(cfg).load_levels()
     log = _evidence(cfg)
     try:

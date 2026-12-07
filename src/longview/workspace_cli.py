@@ -18,7 +18,7 @@ from .config import ConfigError, find_workspace, load_config, load_notes_config
 def add_commands(top, ws_help: str) -> None:
     ip = top.add_parser("init", help="create a new workspace from the template and a preset")
     ip.add_argument("dir", nargs="?", default=".", help="folder to create the workspace in (default: cwd)")
-    ip.add_argument("--preset", default="quality-mos", help="method preset (default: quality-mos)")
+    ip.add_argument("--preset", default="quality-mos", help="method preset: a bundled name, or a folder holding a preset.yaml (default: quality-mos)")
     ip.set_defaults(run=run_init)
 
     vp = top.add_parser("validate", help="check the workspace (and optionally a brief); exit 1 on problems")
@@ -40,6 +40,12 @@ def add_commands(top, ws_help: str) -> None:
     jd.add_argument("--date", help="YYYY-MM-DD (default: today)")
     jd.add_argument("--json", action="store_true")
     jp.set_defaults(run=run_journal)
+
+    sp = top.add_parser("status", help="one line: the last daily run and its result, reviews due, alerts-log "
+                        "lines not yet in a brief")
+    sp.add_argument("--workspace", help=ws_help)
+    sp.add_argument("--date", help="today, for reviews due (default: today)")
+    sp.set_defaults(run=run_status)
 
 
 def _date(s):
@@ -80,6 +86,56 @@ def run_validate(args) -> int:
                    accept_alerts=args.accept_alerts_log)
     sys.stdout.write(report(findings, args.json))
     return 1 if any(f.level == "error" for f in findings) else 0
+
+
+def _last_runs(state_dir: Path) -> dict:
+    """{job: last committed line} from the runs log; a line without `job` is a daily run."""
+    last: dict = {}
+    p = state_dir / "runs.jsonl"
+    if not p.is_file():
+        return last
+    for raw in p.read_text().splitlines():
+        try:
+            line = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(line, dict) and line.get("mode", "commit") == "commit":
+            last[line.get("job", "daily")] = line
+    return last
+
+
+def _failed(line: dict) -> list:
+    return [k for k, v in (line.get("stages") or {}).items() if str(v).startswith("failed")]
+
+
+def run_status(args) -> int:
+    from .notes import journal_entries, reviews_due
+    from .store import Workspace
+    cfg, notes = _workspace(args)
+    day = _date(args.date)
+    assert cfg.state_dir is not None
+    runs = _last_runs(cfg.state_dir)
+    parts = []
+    d = runs.get("daily")
+    if d is None:
+        parts.append("no daily run yet")
+    elif d.get("exit") == 0:
+        parts.append(f"daily {d.get('date')} ok" + (f" → {d['output']}" if d.get("output") else ""))
+    else:
+        parts.append(f"daily {d.get('date')} FAILED at {', '.join(_failed(d)) or 'unknown stage'}")
+    for job, line in runs.items():   # watch and scheduled-* jobs: shown only when their last run failed
+        if job != "daily" and line.get("exit") != 0:
+            log = f" (log {line['log']})" if line.get("log") else ""
+            parts.append(f"{job} {line.get('date')} FAILED at {', '.join(_failed(line)) or 'unknown stage'}{log}")
+    entries, _ = journal_entries(notes.journal_dir)
+    due = reviews_due(entries, day)
+    parts.append(f"reviews due: {len(due)}" + (f" ({', '.join(str(e.fm.get('ticker')) for e in due)})" if due else ""))
+    if d is not None:
+        new = [a for a in Workspace(cfg).parse_alerts() if a["date"] >= str(d.get("date"))]
+        parts.append(f"new alerts since {d.get('date')}: {len(new)}"
+                     + (f" ({', '.join(sorted({a['symbol'] for a in new}))})" if new else ""))
+    print("longview · " + " · ".join(parts))
+    return 0
 
 
 def run_journal(args) -> int:

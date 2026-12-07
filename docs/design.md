@@ -7,7 +7,7 @@ Working title. A package that gives a person's AI agent a long-term investing re
 - **Surfaces:** Claude Code, Cowork and Codex from one repo. The ChatGPT app comes later through an MCP wrapper over the same functions.
 - **Method:** ships one preset (quality buckets, margin-of-safety trip levels, Lynch divergence), kept in swappable files.
 - **Data:** a user-maintained holdings file is the source of truth. Prices and fundamentals come from free sources. A broker connection is an optional adapter that reconciles against the holdings file.
-- **v1 is done when** it reproduces the Cowork setup's behavior for Jai, and a stranger can install it from the README.
+- **v1 is done when** it reproduces the original Cowork setup's behavior, and a stranger can install it from the README.
 
 ## Shape
 
@@ -83,7 +83,7 @@ Ideas reimplemented, since the originals are mostly a teammate's code in an unli
 - as-of dates on every fundamental, so a past multiple uses the EPS known then
 - a model-free fallback: the brief's working record renders with no model
 
-Reused directly, being Jai's own code: the Mosaic DCF scaffold, as a starting point for fair value.
+Reused directly, being the owner's own code: the Mosaic DCF scaffold, as a starting point for fair value.
 
 Left behind: LangGraph routing, horizon-weighted voting, the technical analyst, the API and web UI, rate limits and input guards.
 

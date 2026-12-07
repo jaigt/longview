@@ -1,0 +1,4 @@
+# longview schedule for {{WORKSPACE}}. Written by `longview schedule install`.
+# Add these lines yourself with `crontab -e`. Times are the machine's local time; cron does not
+# run a job the machine was asleep or off for.
+{{CRON_LINES}}

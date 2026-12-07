@@ -156,6 +156,71 @@ def fetch_quotes(cfg: Config, levels: dict, provider: PriceProvider, log: Eviden
     return out
 
 
+def fetch_symbols(symbols: List[str], provider: PriceProvider, log: EvidenceLog,
+                  date: Optional[dt.date] = None, today: Optional[dt.date] = None) -> dict:
+    """Closes for symbols the tracker need not follow: recorded as evidence, never written to state/quotes.
+
+    Without `date`, each symbol's own latest completed bar (markets close on different days); with
+    `date`, a completed bar dated exactly that day. The previous completed close is recorded too, so
+    a "fell N% today" claim can be checked."""
+    today = today or _today()
+    end = date or today
+    start = end - dt.timedelta(days=LOOKBACK_DAYS)
+    out = {"provider": provider.name, "date": date.isoformat() if date else None,
+           "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+           "rows": {}, "failures": {}}
+    for raw in symbols:
+        sym = raw.upper().replace("/", ".")
+        if sym in out["rows"] or sym in out["failures"]:
+            continue
+        req = provider.request(sym, start, end)
+        try:
+            bars = provider.daily_bars(sym, start, end)
+        except ProviderError as e:
+            out["failures"][sym] = str(e)
+            continue
+        if date:
+            b = next((x for x in bars if x.date == date), None)
+            if b is None or not b.complete:
+                last = _latest(bars, date)
+                out["failures"][sym] = (f"the {date} session has not closed yet" if b else
+                                        f"no completed regular-session bar dated {date}"
+                                        + (f" (latest is {last.date})" if last else ""))
+                continue
+        else:
+            b = _latest(bars, end)
+            if b is None:
+                out["failures"][sym] = "no completed regular-session bar in the lookback window"
+                continue
+        ev = log.add(provider.name, sym, "close", b.close, key={"date": b.date.isoformat()}, request=req)
+        row = {"bar_date": b.date.isoformat(), "close": b.close, "evidence": ev,
+               "prev_date": None, "prev_close": None, "prev_evidence": None, "change_pct": None}
+        prev = _latest(bars, b.date - dt.timedelta(days=1))
+        if prev is not None:
+            row.update(prev_date=prev.date.isoformat(), prev_close=prev.close,
+                       prev_evidence=log.add(provider.name, sym, "close", prev.close,
+                                             key={"date": prev.date.isoformat()}, request=req))
+            if prev.close:
+                row["change_pct"] = round((b.close / prev.close - 1) * 100, 2)
+        out["rows"][sym] = row
+    return out
+
+
+def render_symbols(result: dict) -> str:
+    when = f"the {result['date']} session" if result["date"] else "each symbol's latest completed session"
+    lines = [f"closes for {when} ({result['provider']}, regular session, split-adjusted; "
+             "recorded in the evidence log, not saved as tracker quotes)"]
+    for sym, r in result["rows"].items():
+        prev = (f"  prev {r['prev_close']:,.4f} {r['prev_date']}  {r['change_pct']:+.2f}%"
+                if r["prev_close"] is not None and r["change_pct"] is not None else "  prev n/a")
+        lines.append(f"  {sym:<10} {r['close']:>12,.4f}  {r['bar_date']}{prev}  [{r['evidence']}]")
+    if result["failures"]:
+        lines.append(f"FAILED ({len(result['failures'])}) — no value recorded for these:")
+        for sym, why in sorted(result["failures"].items()):
+            lines.append(f"  {sym}: {why}")
+    return "\n".join(lines) + "\n"
+
+
 def write_quotes_file(state_dir: Path, result: dict) -> Path:
     d = Path(state_dir) / "quotes"
     d.mkdir(parents=True, exist_ok=True)

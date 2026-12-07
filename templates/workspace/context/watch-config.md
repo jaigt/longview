@@ -6,7 +6,7 @@ together; `longview tracker check` must pass.
 
 ## How it works
 
-- After each close, `longview tracker watch` compares every **ACTIVE** name's close with its tiers and
+- After each close, `longview watch` compares every **ACTIVE** name's close with its tiers and
   appends a dated line to `alerts-log.md` for each tier at or below its level. PENDING names are skipped.
   A close is a prompt to look, not a fill price.
 - **Tripped** means spot at or below a tier's level, or an alerts-log line for that tier since the last

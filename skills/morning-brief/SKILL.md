@@ -102,5 +102,7 @@ the calls (or that there are none), what you fixed, and anything that failed.
 ## Unattended runs
 
 A scheduled run has no one to ask. Make the reasonable choice, state it in the brief, and carry on.
+When the scheduler has already run `longview daily` for today (the prompt says so, or `longview status`
+shows today's daily as ok and the brief exists), skip step 1 and start from the brief.
 Never ask and never invent a value: a failed fetch is reported as a failure. Never set `model_free`;
 that flag is for days the person runs `longview daily --model-free` with no agent at all.

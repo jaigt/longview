@@ -1,0 +1,9 @@
+# longview {{JOB}} for {{WORKSPACE}}. Written by `longview schedule install`; started by {{NAME}}.timer.
+[Unit]
+Description=longview {{JOB}} ({{WORKSPACE}})
+
+[Service]
+Type=oneshot
+WorkingDirectory={{WORKSPACE}}
+Environment="PATH={{PATH}}"
+ExecStart={{EXEC_START}}

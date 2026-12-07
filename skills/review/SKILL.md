@@ -37,7 +37,8 @@ longview edgar filings SYM --days 120
 If `edgar`, `valuation` or `screen` stops with `SEC EDGAR needs a contact`, carry on without them: tell
 every pass so, and claims that need those numbers get cited to filings by link or come back unsupported.
 Record the failure in the synthesis. A premise in the request (such as "it fell 4% today") is a claim
-like any other: check it, for example with `longview quotes fetch --date PRIOR-SESSION`.
+like any other: check it, for example with `longview quotes fetch SYM`, which prints the last close, the previous
+close and the day's change for any symbol and records them as evidence.
 
 ## 2. Run the passes in isolation
 

@@ -1,0 +1,12 @@
+#!/bin/sh
+# The longview CLI bundled with this plugin, run through uv so the skills and the CLI stay at one
+# version. Claude Code puts this folder on the Bash tool's PATH while the plugin is enabled. The
+# first run builds an environment in the plugin folder (a minute, needs the network); later runs
+# start in well under a second. Prerequisite: uv (https://docs.astral.sh/uv/).
+here=$(dirname -- "$0")
+root=$(CDPATH='' cd -- "$here/.." && pwd) || exit 127
+if ! command -v uv >/dev/null 2>&1; then
+  echo "longview: uv is not installed. Install it (https://docs.astral.sh/uv/getting-started/installation/), then retry." >&2
+  exit 127
+fi
+exec uv run --quiet --frozen --no-dev --extra yfinance --project "$root" longview "$@"

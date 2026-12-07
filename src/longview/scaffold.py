@@ -43,10 +43,12 @@ def plan(preset: str) -> Dict[str, Path]:
     for src in sorted(tmpl.rglob("*")):
         if src.is_file() and not (set(src.relative_to(tmpl).parts) & SKIP_NAMES):
             out[src.relative_to(tmpl).as_posix()] = src
-    pdir = resource_dir("presets") / preset
+    own = Path(preset).expanduser()
+    pdir = own if (own / "preset.yaml").is_file() else resource_dir("presets") / preset  # a folder, or a bundled name
     manifest = pdir / "preset.yaml"
     if not manifest.exists():
-        raise ConfigError(f"unknown preset '{preset}' (available: {', '.join(available_presets())})")
+        raise ConfigError(f"unknown preset '{preset}' (available: {', '.join(available_presets())}, or a folder "
+                          "holding a preset.yaml)")
     files = (yaml.safe_load(manifest.read_text()) or {}).get("files") or {}
     for src, dest in files.items():
         if not (pdir / src).is_file():

@@ -1,0 +1,41 @@
+{
+  "description": "longview: validate edits inside a longview workspace, refuse trade tools there, and show a one-line status at session start. Each hook exits at once outside a workspace.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^(Edit|Write|MultiEdit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/adapters/claude-code/hooks/validate-on-edit.sh",
+            "timeout": 180
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__.*([Bb]uy|[Ss]ell|[Oo]rder|[Tt]rade|[Rr]ebalanc|[Pp]ortfolio)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/adapters/claude-code/hooks/guard-trade-tools.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/adapters/claude-code/hooks/session-status.sh",
+            "timeout": 180
+          }
+        ]
+      }
+    ]
+  }
+}

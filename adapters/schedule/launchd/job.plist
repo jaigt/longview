@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- longview {{JOB}} for {{WORKSPACE}}. Written by `longview schedule install`; load it yourself:
+     launchctl bootstrap gui/$(id -u) {{UNIT_PATH}} -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{{LABEL}}</string>
+  <key>ProgramArguments</key>
+  <array>
+{{PROGRAM_ARGUMENTS}}
+  </array>
+  <key>WorkingDirectory</key>
+  <string>{{WORKSPACE}}</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>{{PATH}}</string>
+  </dict>
+  <!-- Local time. A Mac asleep at the hour runs the job once when it wakes. -->
+  <key>StartCalendarInterval</key>
+  <array>
+{{CALENDAR}}
+  </array>
+  <key>RunAtLoad</key>
+  <false/>
+  <key>StandardOutPath</key>
+  <string>{{LOG_DIR}}/launchd-{{JOB}}.log</string>
+  <key>StandardErrorPath</key>
+  <string>{{LOG_DIR}}/launchd-{{JOB}}.log</string>
+</dict>
+</plist>

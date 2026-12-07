@@ -1,0 +1,14 @@
+{
+  "name": "longview",
+  "description": "longview: a long-term investing research workspace for Claude Code. Research only.",
+  "owner": {
+    "name": "jaigt"
+  },
+  "plugins": [
+    {
+      "name": "longview",
+      "source": "./",
+      "description": "Skills, hooks and the longview CLI (run through uv) for a long-term investing research workspace. Research only; it never places trades."
+    }
+  ]
+}

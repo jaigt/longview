@@ -26,6 +26,7 @@ packages = ["src/longview"]
 [tool.hatch.build.targets.wheel.force-include]
 "templates" = "longview/_bundled/templates"
 "presets" = "longview/_bundled/presets"
+"adapters/schedule" = "longview/_bundled/schedule"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

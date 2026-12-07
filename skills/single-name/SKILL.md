@@ -43,8 +43,8 @@ price divided by today's EPS is wrong. See `conventions.md` → Citing evidence 
   hand is not a verified negative; say "checked by hand".
 - Foreign filer, not in SEC's map, or EPS n/m: use home-market filings or free cash flow per share, and
   label the confidence.
-- A name the tracker does not follow has no CLI price without EDGAR (`valuation history` gives today's
-  close). Cite a web quote with its link and time, marked as outside the evidence log.
+- A name the tracker does not follow still has a CLI price: `longview quotes fetch SYM` prints its last
+  close with an evidence id, without adding it to the tracker.
 - Log every new data limitation you hit in `context/known-data-gaps.md`, with one changelog line.
 
 ## 3. The business and the moat (the bulk of the note)

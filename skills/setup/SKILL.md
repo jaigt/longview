@@ -90,10 +90,18 @@ propose a fair value from memory.
 
 ## 7. Scheduling
 
-Scheduling depends on their agent (Claude Code, Cowork, Codex or another). Find the instructions for it
-in the longview package's `adapters/` folder and follow them as written. If there are none for their
-harness, say so and tell them what needs scheduling: `longview daily` on weekdays after the close, the
-morning brief on weekday mornings, and the two weekly screens. Do not invent steps for a harness.
+Two jobs need no model and run from the machine's own scheduler (launchd on a Mac, systemd or cron on
+Linux): `longview daily` on weekday mornings and `longview watch` after the close. Ask what time they
+want the morning run, then run `longview schedule install --morning HH:MM` and show what it prints. It
+only prints the files; the person adds `--write` and runs the load command themselves. Never load,
+start or edit a schedule for them. If they use Claude Code and want the brief written unattended,
+`--agent claude` adds a headless morning-brief run after the daily; `longview schedule permissions`
+shows the narrow permission rules it runs under. The scheduler needs a stable `longview` (installed
+with `uv tool install`, as in the README); if `schedule install` says so, point them there.
+
+On a harness with its own scheduled tasks (Cowork, the Claude desktop app), a scheduled task can run the
+morning-brief skill instead. The weekly screens are run on request or as a scheduled task of the
+harness. Do not invent steps for a harness.
 
 ## 8. Check and show
 

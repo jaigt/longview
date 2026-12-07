@@ -42,9 +42,10 @@ Load what the task needs, not everything.
 |---|---|
 | Distance to each trip tier, `trip N/3` clocks, change since the last run, near / moved / quiet flags | `longview tracker render` |
 | Weights, headroom to ceilings, add math, portfolio shares | `longview tracker render` (reads `holdings.yaml`) |
-| After-close trip check; alerts-log lines | `longview tracker watch --append-alerts` |
+| After-close trip check; alerts-log lines | `longview watch` (fetches the closes, then `tracker watch --append-alerts`) |
 | Levels file agrees with its prose | `longview tracker check` |
 | Daily closes and FX rates | `longview quotes fetch` (run by `longview daily`) |
+| The last close and day change of any symbol, tracked or not | `longview quotes fetch SYM [SYM...]` (evidence log only) |
 | Market backdrop: index ETF closes, VIX, 10-year yield, their day moves | `longview daily` (market stage) |
 | What changed since the previous snapshot | `longview daily` (`state/tracker/diff-DATE.json`) |
 | Annual fundamentals: revenue, margins, EPS, free cash flow, ROIC | `longview edgar fundamentals SYM` |
@@ -95,7 +96,9 @@ Then an agent writes the read (the `morning-brief` skill) and runs
   `--offline-quotes FILE` uses a saved quotes file instead of fetching. `--model-free` marks a brief
   no agent will write, so it validates without a read.
 
-The after-close watch is `longview tracker watch --quotes ... --append-alerts`, with no model involved.
+The after-close watch is `longview watch`, with no model involved: it fetches the session's closes and appends
+new trips to the alerts log. `longview status` prints one line: the last daily run, reviews due, and
+alerts not yet in a brief. `longview schedule install` sets both up to run on their own.
 
 ## Confirm-first, and the bookkeeping carve-outs
 

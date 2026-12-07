@@ -110,6 +110,16 @@ def test_init_unknown_preset(tmp_path, lv):
     assert code == 2 and "unknown preset 'nope'" in out and "quality-mos" in out
 
 
+def test_init_takes_a_preset_folder(tmp_path, lv):
+    import shutil
+    mine = tmp_path / "my-method"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "presets" / "quality-mos", mine)
+    (mine / "philosophy.md").write_text("# My philosophy\n")
+    code, out = lv("init", str(tmp_path / "ws"), "--preset", str(mine))
+    assert code == 0, out
+    assert (tmp_path / "ws" / "context" / "philosophy.md").read_text() == "# My philosophy\n"
+
+
 def test_render_says_plainly_when_nothing_is_quoted(fresh, lv):
     arm_aaa(fresh)
     assert validate(lv, fresh)[0] == 0
