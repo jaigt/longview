@@ -55,7 +55,8 @@ Load what the task needs, not everything.
 **Never do arithmetic the CLI can do.** If a number is one the table above produces, run the command and
 quote its output. Do not compute a distance, weight, percentage, clock, multiple or sum by hand, and do
 not adjust a CLI number. If no command produces a number you need, say it is unverified and log the gap;
-do not estimate it. The data commands record every value they fetch in `state/evidence.jsonl`, and
+do not estimate it. The exception is a fair value, which is judgment: it is derived step by step in a
+research note from inputs that each cite a command's evidence id or a primary filing. The data commands record every value they fetch in `state/evidence.jsonl`, and
 every number in a brief's read must be found there or in that day's tracker output.
 
 ## The daily run

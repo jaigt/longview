@@ -72,8 +72,10 @@ Every data command appends what it fetched or derived to `state/evidence.jsonl`,
 with an `id` (`ev-` and 16 hex digits), `symbol`, `field`, `key` and `value`. `valuation` and `screen`
 print the ids of the numbers they report; for the rest, find the line by symbol and field, for example
 `grep '"symbol":"AAA"' state/evidence.jsonl | grep '"field":"roic"'` (keys and values are written without
-spaces). A claim is **traceable** when it cites an id whose value matches it, or a link to a primary
-source (a filing on sec.gov, the company's own release) that states it. Anything else is unverified.
+spaces). Tracker numbers (weights, headroom, distances) have no ids: cite the tracker output file they
+came from (`--json PATH` saves one). A claim is **traceable** when it cites an id whose value matches it,
+a saved tracker output that shows it, or a link to a primary source (a filing on sec.gov, the company's
+own release) that states it. Anything else is unverified.
 
 ## Review findings
 
@@ -110,11 +112,16 @@ claim_checks:              # one per claim handed to the verifier
   limit is in doubt. `medium`: the main claims are traceable but a material question is open. `low`: the
   stance leans on judgment, unverified numbers or a single source.
 - **Hard limits win.** A `breach` is reported first in the synthesis and is never outweighed by the other
-  passes, however confident. The limits: a **sizing ceiling** (the post-trade weight against the bucket's
-  ceiling in `longview.yaml`, the normal ceiling at or below fair and the hard one at a fat-pitch tier);
-  the portfolio's **concentration** level; a **logged pass** on the name whose reopen condition has not
-  been met (a `wont-own` pass is never reopened by price); a sleeve listed in the name's **no-add** list
-  in `context/levels.yaml`. `not-checked` says why (for example, no quotes for today).
+  passes, however confident. The limits, each a `breach` when:
+  - **sizing-ceiling**: the post-trade weight exceeds the bucket's ceiling in `longview.yaml`: the hard
+    ceiling for an add at or below a fat-pitch tier, the normal ceiling for any other add;
+  - **concentration**: the post-trade position reaches the portfolio's `concentration_level`;
+  - **logged-pass**: a pass on the name is in force (status open or reviewed) and no leg of its reopen
+    condition is demonstrably met; a `wont-own` pass is never reopened by price. A leg that needs judgment
+    (a print "looks healthy") is not demonstrably met; say so in `detail`;
+  - **no-add**: the sleeve is in the name's `no_add` list in `context/levels.yaml`.
+  `pass` means the limit was tested and holds; `not-checked` says why it could not be (no quotes, no
+  bucket).
 - **Unsupported claims are dropped.** The synthesis keeps only `supported` claims, and lists every
   dropped one with the reason. A stance whose claims were all dropped is reported as unsupported.
 - The synthesis is a research note of type `review`, one page above an appendix that holds the three
