@@ -1,0 +1,9 @@
+# Positions: the file of record for what is held. One list per sleeve key from longview.yaml.
+# Changes only on a structural event (a fill, a contribution, a withdrawal), never on prices.
+#
+# sleeves:
+#   main:
+#     - {symbol: AAA, shares: 10, cost_basis: 42.50}   # cost_basis is per share
+#     - {symbol: IDX1, shares: 40, role: core}          # index ballast: no ceilings, no trip logic
+#     - {symbol: MMF, shares: 2500}                     # a cash equivalent: shares = dollars
+sleeves: {}

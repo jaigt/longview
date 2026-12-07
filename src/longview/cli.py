@@ -19,6 +19,7 @@ from typing import List, Optional
 from . import tracker as T
 from .config import ConfigError, find_workspace, load_config
 from .store import Workspace
+from .workspace_cli import add_commands as add_workspace_commands
 
 
 def _positions(path: Optional[str], cfg, quotes: dict):
@@ -53,6 +54,7 @@ WS_HELP = "workspace root containing longview.yaml (default: search upward from 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="longview")
     top = ap.add_subparsers(dest="group", required=True)
+    add_workspace_commands(top, WS_HELP)  # init, validate, journal (they set args.run)
     tp = top.add_parser("tracker", help="margin-of-safety tracker")
     tp.add_argument("--workspace", help=WS_HELP)
     sub = tp.add_subparsers(dest="cmd", required=True)
@@ -304,7 +306,7 @@ def run_tracker(args) -> int:
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
-    run = {"tracker": run_tracker, "quotes": run_quotes, "edgar": run_edgar, "valuation": run_valuation}[args.group]
+    run = getattr(args, "run", None) or {"tracker": run_tracker, "quotes": run_quotes, "edgar": run_edgar, "valuation": run_valuation}[args.group]
     try:
         return run(args)
     except ConfigError as e:

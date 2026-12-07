@@ -1,0 +1,103 @@
+# Conventions
+
+File names, frontmatter schemas and the brief's layout. `longview validate` enforces the schemas and
+the brief rules below; when this file and the CLI disagree, the CLI is what runs.
+
+## File names
+
+- Research note: `research/YYYY-MM-DD-slug.md` (for example `2026-01-15-AAA-valuation-anchor.md`).
+- Journal entry: `journal/YYYY-MM-DD-SYMBOL-action.md` (for example `2026-01-15-AAA-pass.md`).
+- Brief: `briefs/brief-YYYY-MM-DD.md`.
+- Files starting with `_` are templates and are never validated as notes. Templates mark every blank
+  with `{{...}}`; a note or brief that still contains one fails validation.
+- Dates are ISO (`YYYY-MM-DD`) everywhere. Link notes with `[[wikilinks]]` by file name.
+
+## Research notes
+
+Research is read mostly by a future agent, so every note says whether it is live.
+
+```yaml
+---
+type: valuation-anchor    # required: deep-dive | valuation-anchor | screen | earnings-preview | earnings |
+                          #   comparison | sector | thematic | methodology | one-pager | pass
+tickers: [AAA]            # required: a list; [] for a note about no single name
+status: active            # required: active | superseded | archived
+created: 2026-01-15       # required
+updated: 2026-01-15       # optional; not before created
+superseded_by: "[[2026-03-02-AAA-valuation-anchor]]"   # required when status is superseded; must exist
+supersedes: "[[note]]"    # optional, on the newer note
+related: ["[[note]]"]     # optional
+note: "one line of nuance, e.g. which parts of a superseded note still stand"   # optional
+---
+```
+
+1. Stamp `status: active` on creation.
+2. Check `status` before citing a note. If it is superseded or archived, follow `superseded_by`.
+3. When a note replaces another, the old one gets `status: superseded` and `superseded_by`; the new one
+   gets `supersedes`. This is a content update: just make it.
+4. Archive, never delete, when an event passes (an earnings preview after the print).
+5. Superseded does not mean wrong. It means a newer note owns the live conclusion.
+
+## Decision-journal entries
+
+One file per actual decision, including deliberate holds and passes. Start from `journal/_template.md`.
+
+```yaml
+---
+ticker: AAA               # required
+action: pass              # required: buy | sell | add | trim | hold | pass
+sleeve: main              # required: a sleeve key from longview.yaml, or a list of them
+decided: 2026-01-15       # required
+review: 2026-04-20        # required while status is open or reviewed: the next review date
+status: open              # required: open | reviewed | closed
+pass_type: own-only-cheaper   # required when action is pass: wont-own | own-only-cheaper
+---
+```
+
+- `open`: review pending. `reviewed`: post-mortem written, still relevant, `review` holds the next date.
+  `closed`: position exited or decision fully resolved; `review` may be empty.
+- A review is due when its date arrives or its named trigger fires. Post-mortems are appended to the
+  entry under `## Post-mortem`, one dated section per review; they answer every checkpoint the entry
+  named and mark any unreachable one as unanswered.
+- `journal/index.md` keeps the decision log, one row per entry. Review dates live only in frontmatter;
+  `longview journal due` lists what is due, and `longview validate` warns on overdue reviews.
+- The journal holds calendar checkpoints on decisions already made. Undone analysis belongs in
+  `context/research-queue.md`.
+
+## Briefs
+
+A brief is two parts in one file: **the read** (what the person reads) above a horizontal rule, and
+**the working record** (tables and one-liners, mostly CLI output) below it. Start from
+`briefs/_template.md`. Put a blank line before the rule.
+
+```yaml
+---
+type: brief               # required
+date: 2026-01-15          # required: the run date, which picks that day's tracker output
+day: quiet                # required: quiet | signal (a trip, a worked queue item, a review close, a bench crossing)
+---
+```
+
+**Budgets** (set in `longview.yaml` under `brief:`): the read is at most `read_words_quiet` words on a
+quiet day and `read_words_signal` on a signal day; the whole file is at most `total_words`. A word is a
+whitespace-separated token containing a letter or digit, outside the frontmatter and HTML comments. When
+over budget, cut prose first, never the calls list or the tables; move analysis to a research note and
+link it.
+
+**Silence rules.**
+- Silence is compliance. A rule that did not fire produces no text. The only required negatives are the
+  filings line and the tracker's alerts-log line.
+- Unchanged means unmentioned. A quiet name appears only in its table row.
+- Tables carry state; prose carries change.
+- Research is worked in a research note; the brief carries at most 5 lines and a link.
+- One line means one line: housekeeping, bench and ledger lines are 25 words or fewer.
+
+**The number check.** Every data number in the read must be found in `state/evidence.jsonl` or in that
+day's tracker output (`state/tracker/tracker-DATE.json` or `.md`) within the rounding its display implies
+(`$95` covers 94.5 to 95.5; `5.2%` covers 5.15 to 5.25; a stored fraction 0.052 also counts as 5.2%).
+Signs are ignored. Not data, so never checked: dates, times, years, list numbering, queue ids (`#3`),
+link targets, filing form names (10-K), index names (S&P 500), labels touching letters (Q3, FY26, 52-week,
+3rd), and bare whole numbers below 10 or followed by a count word (3 calls, 5 trading days, trip 2/3).
+Everything with a currency sign, %, decimal point, thousands comma, magnitude (k, M, B), multiple sign
+(x) or unit (pts, bps) is data, and so is any other bare number of 10 or more. Extra names whose digits
+are not data go in `brief.ignore_terms` in `longview.yaml`.

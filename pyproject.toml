@@ -23,5 +23,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/longview"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"templates" = "longview/_bundled/templates"
+"presets" = "longview/_bundled/presets"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

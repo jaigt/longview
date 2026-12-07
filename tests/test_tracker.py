@@ -277,7 +277,7 @@ def test_cash_floor_needs_add_size(ws):
 def test_example_preset_loads(tmp_path):
     shutil.copy(Path(__file__).parent.parent / "presets/quality-mos/longview.example.yaml", tmp_path / "longview.yaml")
     cfg = load_config(tmp_path)
-    assert set(cfg.buckets) == {"Compounder", "Value"} and "family" in cfg.sleeves
+    assert set(cfg.buckets) == {"Compounder", "Value"} and "main" in cfg.sleeves
 
 
 # ---------------------------------------------------------------- broker adapter
