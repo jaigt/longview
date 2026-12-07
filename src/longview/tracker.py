@@ -103,6 +103,40 @@ def add_reason(cfg: Config, r: dict, key: str) -> str:
     return ""
 
 
+def compute_portfolios(cfg: Config, positions: dict) -> Dict[str, dict]:
+    """One entry per portfolio that has positions: totals, shares, and per-symbol aggregates across its sleeves."""
+    out: Dict[str, dict] = {}
+    for key, sl in cfg.sleeves.items():
+        pos = positions.get(key)
+        if not pos:
+            continue
+        pf = out.setdefault(sl.portfolio, {"sleeves": [], "active": 0.0, "core": 0.0, "cash": 0.0,
+                                           "active_positions": {}, "core_positions": {}})
+        pf["sleeves"].append(key)
+        pf["cash"] += pos["cash"]
+        for sym, h in pos["names"].items():
+            kind = "core" if h.get("role", "active") == "core" else "active"
+            pf[kind] += h["mv"]
+            e = pf[kind + "_positions"].setdefault(sym, {"mv": 0.0, "sleeves": {}})
+            e["mv"] += h["mv"]
+            e["sleeves"][key] = e["sleeves"].get(key, 0.0) + h["mv"]
+    for name, pf in out.items():
+        settings = cfg.portfolios.get(name)
+        level = settings.concentration_level if settings else 0.10
+        target = settings.active_target if settings else None
+        total = pf["active"] + pf["core"] + pf["cash"]
+        share = (lambda x: x / total if total else None)
+        pf.update(total=total, active_share=share(pf["active"]), core_share=share(pf["core"]),
+                  cash_share=share(pf["cash"]), active_target=target, concentration_level=level,
+                  over_target=(target is not None and total > 0 and pf["active"] / total > target))
+        for e in pf["active_positions"].values():
+            e["pct_of_portfolio"] = share(e["mv"])
+            e["concentrated"] = e["pct_of_portfolio"] is not None and e["pct_of_portfolio"] >= level - 1e-12
+        for e in pf["core_positions"].values():
+            e["pct_of_portfolio"] = share(e["mv"])
+    return out
+
+
 def compute(cfg: Config, levels: dict, quotes: dict, home: Dict[str, float], fx: Dict[str, float],
             state: dict, today: dt.date, positions: dict, alerts: List[dict]) -> dict:
     band = levels.get("proximity_band_pct", 10) / 100
@@ -222,17 +256,20 @@ def compute(cfg: Config, levels: dict, quotes: dict, home: Dict[str, float], fx:
         if not pos:
             continue
         total = pos["total"]
+        active_mv = sum(h["mv"] for h in pos["names"].values() if h.get("role", "active") != "core")
+        core_mv = sum(h["mv"] for h in pos["names"].values() if h.get("role", "active") == "core")
+        base = active_mv + pos["cash"]  # ceiling base: active positions + cash; core is excluded
         weights: Dict[str, dict] = {}
         for sym, r in rows.items():
             held = pos["names"].get(sym)
-            if not held:
-                continue
+            if not held or held.get("role", "active") == "core":
+                continue  # core positions get no ceilings
             bk = cfg.buckets[r["bucket"]]
             c = sl.ceilings.get(r["bucket"]) or {"normal": bk.normal, "hard": bk.hard}
-            w = held["mv"] / total if total else None
-            weights[sym] = {"weight": w, "mv": held["mv"], "qty": held["qty"], "avg": held["avg"],
-                            "headroom_normal": max(0.0, c["normal"] * total - held["mv"]),
-                            "headroom_hard": max(0.0, c["hard"] * total - held["mv"]),
+            w = held["mv"] / base if base else None
+            weights[sym] = {"weight": w, "pct_of_sleeve_active": w, "mv": held["mv"], "qty": held["qty"], "avg": held["avg"],
+                            "headroom_normal": max(0.0, c["normal"] * base - held["mv"]),
+                            "headroom_hard": max(0.0, c["hard"] * base - held["mv"]),
                             "ceiling_normal": c["normal"], "ceiling_hard": c["hard"],
                             "over_hard": (w is not None and w > c["hard"]),
                             "day_pnl": held.get("day_pnl"), "open_pnl": held.get("open_pnl")}
@@ -240,22 +277,30 @@ def compute(cfg: Config, levels: dict, quotes: dict, home: Dict[str, float], fx:
         if sl.add_size:
             for sym, r in rows.items():
                 reason = add_reason(cfg, r, key)
-                if not reason:
+                if not reason or pos["names"].get(sym, {}).get("role") == "core":
                     continue
                 held = pos["names"].get(sym, {"mv": 0.0})
                 shares = math.ceil(sl.add_size / r["spot"])
                 cost = shares * r["spot"]
                 post_mv = held["mv"] + cost
                 adds[sym] = {"reason": reason, "shares": shares, "cost": cost, "held_mv": held["mv"],
-                             "post_weight": post_mv / total if total else None,
+                             "post_weight": post_mv / base if base else None,
                              "cash_left": pos["cash"] - cost,
                              "over_cap": sl.name_cap is not None and post_mv > sl.name_cap,
                              "below_floor": sl.cash_floor is not None and (pos["cash"] - cost) < sl.cash_floor,
                              "cash_sufficient": pos["cash"] >= cost}
         sizing[key] = {"weights": weights, "adds": adds,
-                       "sleeve": {"invested": pos["invested"], "cash": pos["cash"], "total": total}}
+                       "sleeve": {"invested": pos["invested"], "cash": pos["cash"], "total": total},
+                       "base": {"active": active_mv, "core": core_mv, "cash": pos["cash"], "ceiling_base": base}}
+
+    portfolios = compute_portfolios(cfg, positions)
+    for key, sz in sizing.items():
+        for sym, w in sz.get("weights", {}).items():
+            pp = portfolios[cfg.sleeves[key].portfolio]["active_positions"][sym]
+            w["pct_of_portfolio"], w["concentrated"] = pp["pct_of_portfolio"], pp["concentrated"]
 
     return {"date": today.isoformat(), "last_commit": last_date, "rows": rows, "sizing": sizing,
+            "portfolios": portfolios,
             "fx": fx_used, "warnings": warnings, "alerts_since_last": alerts}
 
 
@@ -332,7 +377,7 @@ def render_markdown(res: dict, cfg: Config) -> str:
             cap = f" · **would exceed the {fmt_k(sl.name_cap)} name cap**" if s["over_cap"] and sl.name_cap else ""
             floor = f" · **cash after < {fmt_k(sl.cash_floor)} floor**" if s["below_floor"] and sl.cash_floor else ""
             cashok = "" if s["cash_sufficient"] else f" · **cash insufficient for a {fmt_k(sl.add_size or 0)} add**"
-            cands.append(f"- **[{sl.label}] {sym}** {s['reason']} — {s['shares']} sh ≈ {fmt_money(s['cost'],0)} → post-add {fmt_pct(s['post_weight'],1,False)} of sleeve · cash left {fmt_money(s['cash_left'],0)}{cap}{floor}{cashok}")
+            cands.append(f"- **[{sl.label}] {sym}** {s['reason']} — {s['shares']} sh ≈ {fmt_money(s['cost'],0)} → post-add {fmt_pct(s['post_weight'],1,False)} of sleeve ceiling base · cash left {fmt_money(s['cash_left'],0)}{cap}{floor}{cashok}")
     out.extend(cands if cands else ["- none"])
 
     for key, sl in cfg.sleeves.items():
@@ -366,17 +411,41 @@ def render_markdown(res: dict, cfg: Config) -> str:
             continue
         s = sz["sleeve"]
         out.append("")
+        b = sz["base"]
         out.append(f"Sleeve {sl.label}: positions {fmt_money(s['invested'],0)}, cash {fmt_money(s['cash'],0)}" + (" — **$0 cash: any add needs a sale (construction constraint, not a price judgement)**" if s["cash"] < 1 else ""))
+        out.append("")
+        out.append(f"Ceiling base {fmt_money(b['ceiling_base'],0)} = active {fmt_money(b['active'],0)} + cash {fmt_money(b['cash'],0)}; core {fmt_money(b['core'],0)} is excluded. Weight = % of the ceiling base.")
         out.append("")  # a Markdown table cannot start mid-paragraph
-        out.append("| Held | Weight | Ceiling (normal / hard) | $ headroom to normal | Day P&L | Open P&L |")
-        out.append("|---|---|---|---|---|---|")
+        out.append("| Held | Weight | % of portfolio | Ceiling (normal / hard) | $ headroom to normal | Day P&L | Open P&L |")
+        out.append("|---|---|---|---|---|---|---|")
         for sym, w in sorted(weights.items(), key=lambda kv: -(kv[1].get("weight") or 0)):
             over = " **over hard ceiling — no adds, not a trim trigger**" if w["over_hard"] else ""
-            out.append(f"| {sym} | {fmt_pct(w['weight'],1,False)}{over} | {fmt_pct(w['ceiling_normal'],0,False)} / {fmt_pct(w['ceiling_hard'],0,False)} | {fmt_money(w['headroom_normal'],0)} | {fmt_money(w['day_pnl'])} | {fmt_money(w['open_pnl'])} |")
+            conc = " **concentrated**" if w["concentrated"] else ""
+            out.append(f"| {sym} | {fmt_pct(w['weight'],1,False)}{over} | {fmt_pct(w['pct_of_portfolio'],1,False)}{conc} | {fmt_pct(w['ceiling_normal'],0,False)} / {fmt_pct(w['ceiling_hard'],0,False)} | {fmt_money(w['headroom_normal'],0)} | {fmt_money(w['day_pnl'])} | {fmt_money(w['open_pnl'])} |")
         if sl.add_size:
             floor = f" · cash floor {fmt_k(sl.cash_floor)}" if sl.cash_floor is not None else ""
             out.append("")
             out.append(f"Adds available: {int(s['cash'] // sl.add_size)} × {fmt_k(sl.add_size)} (cash {fmt_money(s['cash'],0)}{floor})")
+
+    for name, pf in res["portfolios"].items():
+        out.append("")
+        out.append(f"#### Portfolio {name} — sleeves: {', '.join(cfg.sleeves[k].label for k in pf['sleeves'])}")
+        tgt = ""
+        if pf["active_target"] is not None:
+            tgt = f" (target {fmt_pct(pf['active_target'],1,False)}" + (": **above target**)" if pf["over_target"] else ")")
+        out.append(f"Active {fmt_pct(pf['active_share'],1,False)} of portfolio{tgt} · core {fmt_pct(pf['core_share'],1,False)} · cash {fmt_pct(pf['cash_share'],1,False)} · total {fmt_money(pf['total'],0)}")
+        if pf["active_positions"]:
+            out.append("")
+            out.append(f"| Active position | Value | % of portfolio (flag at {fmt_pct(pf['concentration_level'],0,False)}) | Sleeves |")
+            out.append("|---|---|---|---|")
+            for sym, e in sorted(pf["active_positions"].items(), key=lambda kv: -kv[1]["mv"]):
+                flag = " **concentrated**" if e["concentrated"] else ""
+                out.append(f"| {sym} | {fmt_money(e['mv'],0)} | {fmt_pct(e['pct_of_portfolio'],1,False)}{flag} | {', '.join(cfg.sleeves[k].label for k in e['sleeves'])} |")
+        if pf["core_positions"]:
+            out.append("")
+            out.append("Core (no ceilings): " + " · ".join(
+                f"{sym} {fmt_money(e['mv'],0)} ({fmt_pct(e['pct_of_portfolio'],1,False)})"
+                for sym, e in sorted(pf["core_positions"].items(), key=lambda kv: -kv[1]["mv"])))
 
     quiet = [sym for sym, r in sorted(rows.items()) if r["flags"] == ["quiet"]]
     out.append("")

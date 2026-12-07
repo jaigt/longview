@@ -19,6 +19,7 @@ sleeves:
   main:
     label: "Main account"
     cash_equivalents: [MMF]
+    portfolio: personal        # sleeves sharing a name are one owner's money; omit for the default portfolio
   family:
     label: "Family account"
     cash_equivalents: [MMF]
@@ -26,3 +27,15 @@ sleeves:
     add_size: 5000
     cash_floor: 5000
     name_cap: 20000
+    portfolio: household
+# Core-satellite roles. A position is `core` (not actively sized: no ceilings, no trip logic) when its
+# holdings-file entry says `role: core`, else its symbol is listed here, else (broker file only) its
+# asset_type is listed. Everything else is `active`.
+core_symbols: [IDX1, IDX2]
+core_asset_types: [ETF, MUTUAL_FUND]
+portfolios:
+  personal:
+    concentration_level: 0.10  # flag an active position at or above 10% of the portfolio total
+    active_target: 0.60        # optional: flag when active positions exceed 60% of the portfolio
+  household:
+    active_target: 0.40
