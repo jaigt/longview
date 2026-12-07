@@ -1,39 +1,33 @@
 """Workspace configuration: reads `longview.yaml` from the workspace root.
 
-Schema (every key optional unless marked; paths are relative to the workspace root)::
+Schema (paths are relative to the workspace root)::
 
     version: 1
     paths:
-      levels:    context/mos-levels.yaml      # trip levels, fair values, tags (canonical for numbers)
-      prose:     context/mos-watch-config.md  # prose companion checked by `tracker check`; null to skip
-      state_dir: Briefs/.state                # holds mos-state.json
-      alerts_log: Research/alerts-log.md      # append-only trip record
-      holdings:  holdings.yaml                # default native positions file; null/absent file = no positions
-    aliases:                                  # levels-file symbol -> symbol used in the prose file's headings
-      LINEA: LINEB
-    sleeves:                                  # REQUIRED, ordered, any number; key = id used in the levels file
+      levels:     levels.yaml       # trip levels, fair values, bucket/type per name
+      prose:      prose.md          # optional; companion text checked by `tracker check`
+      state_dir:  state             # holds mos-state.json
+      alerts_log: alerts-log.md     # append-only trip record
+      holdings:   holdings.yaml     # optional default positions file (absent file = no positions)
+    aliases:                        # levels-file symbol -> symbol used in the prose headings
+      AAA: AAX
+    buckets:                        # REQUIRED. Every name's `bucket:` must be one of these.
+      Growth:
+        ceilings: {normal: 0.20, hard: 0.25}   # position limits as a fraction of the sleeve total
+        add_zone_vs_fair: 0.02      # optional: also an add candidate while spot <= fair * (1 + this)
+        on_trip: "text shown with a watch alert for this bucket"   # optional
+    sleeves:                        # REQUIRED, ordered, any number; key = id used by names in the levels file
       core:
-        name: Core                  # display name (default: key)
-        label: "acct 1"             # shown in table headings (default: key)
-        table: distance             # distance (trip table + markers + sizing) | deployment (bite table)
-        cash_equivalents: [MMF]     # symbols counted as cash, not as positions
-        cash_label: MMF             # name shown for cash in the deployment summary (default: first cash symbol)
-        ceilings:                   # position-size limits as a fraction of the sleeve's non-cash value
-          Compounder: {normal: 0.20, hard: 0.25}
-          Value:      {normal: 0.08, hard: 0.10}
-          default:    {normal: 0.08, hard: 0.10}   # used for any other bucket
-      side:
-        table: deployment
-        bite:                       # fixed-size add math (mutually exclusive with ceilings)
-          size: 10000               # smallest whole-share purchase >= this many dollars
-          name_cap: 40000           # max dollars in one name after the add
-          cash_floor: 10000         # cash after an add below this is "last bite before new cash"
-          compounder_at_fair_tol: 0.02
-    broker:                         # only read by the optional broker-JSON adapter
-      core: {account_contains: "xyz", exclude_asset_types: [COLLECTIVE_INVESTMENT]}
-    broker_cash_asset_types: [MUTUAL_FUND]
+        label: "Core account"       # display text (default: the key)
+        cash_equivalents: [MMF]     # symbols counted as cash; everything else is part of the allocation
+        broker_accounts: ["Acct 1"] # exact account identifiers in a broker file (adapter only)
+        ceilings:                   # optional per-bucket override of the bucket's ceilings
+          Growth: {normal: 0.10, hard: 0.15}
+        add_size: 5000              # optional: enables the "adds available" line and add math
+        cash_floor: 5000            # optional, needs add_size: warn when cash after an add falls below it
+        name_cap: 20000             # optional, needs add_size: warn when an add would exceed it in one name
 
-`ceilings` and `bite` are the two sizing styles; a sleeve may have one or neither.
+The sleeve's total is its non-cash positions plus its cash; weights and headroom are against that total.
 """
 from __future__ import annotations
 
@@ -52,16 +46,24 @@ class ConfigError(Exception):
 
 
 @dataclass
+class Bucket:
+    name: str
+    normal: float
+    hard: float
+    add_zone_vs_fair: Optional[float] = None
+    on_trip: str = ""
+
+
+@dataclass
 class Sleeve:
     key: str
-    name: str
     label: str
-    table: str = "distance"
     cash_equivalents: List[str] = field(default_factory=list)
-    cash_label: str = "cash"
-    ceilings: Optional[Dict[str, Dict[str, float]]] = None
-    bite: Optional[Dict[str, float]] = None
-    broker: Dict = field(default_factory=dict)
+    broker_accounts: List[str] = field(default_factory=list)
+    ceilings: Dict[str, Dict[str, float]] = field(default_factory=dict)
+    add_size: Optional[float] = None
+    cash_floor: Optional[float] = None
+    name_cap: Optional[float] = None
 
 
 @dataclass
@@ -73,8 +75,8 @@ class Config:
     alerts_log: Path
     holdings_path: Optional[Path]
     aliases: Dict[str, str]
+    buckets: Dict[str, Bucket]
     sleeves: Dict[str, Sleeve]
-    broker_cash_asset_types: List[str]
 
 
 def find_workspace(start: Path) -> Path:
@@ -83,6 +85,10 @@ def find_workspace(start: Path) -> Path:
         if (p / CONFIG_NAME).exists():
             return p
     raise ConfigError(f"no {CONFIG_NAME} found in {start} or any parent; pass --workspace")
+
+
+def _opt_float(d: dict, k: str) -> Optional[float]:
+    return float(d[k]) if d.get(k) is not None else None
 
 
 def load_config(root: Path) -> Config:
@@ -97,34 +103,46 @@ def load_config(root: Path) -> Config:
         v = paths.get(key, default)
         return (root / v) if v else None
 
+    buckets: Dict[str, Bucket] = {}
+    for name, b in (raw.get("buckets") or {}).items():
+        c = (b or {}).get("ceilings")
+        if not c:
+            raise ConfigError(f"bucket {name}: ceilings {{normal, hard}} are required")
+        buckets[str(name)] = Bucket(str(name), float(c["normal"]), float(c["hard"]),
+                                    _opt_float(b, "add_zone_vs_fair"), b.get("on_trip") or "")
+    if not buckets:
+        raise ConfigError(f"{CONFIG_NAME}: at least one bucket is required under `buckets:`")
+
     sleeves: Dict[str, Sleeve] = {}
+    account_owner: Dict[str, str] = {}
     for key, s in (raw.get("sleeves") or {}).items():
         s = s or {}
-        table = s.get("table", "distance")
-        if table not in ("distance", "deployment"):
-            raise ConfigError(f"sleeve {key}: table must be 'distance' or 'deployment'")
-        if s.get("ceilings") and s.get("bite"):
-            raise ConfigError(f"sleeve {key}: ceilings and bite are mutually exclusive")
-        cash = [str(c).upper() for c in s.get("cash_equivalents", [])]
-        bite = s.get("bite")
-        if bite:
-            bite = {"size": float(bite["size"]), "name_cap": float(bite["name_cap"]),
-                    "cash_floor": float(bite.get("cash_floor", bite["size"])),
-                    "compounder_at_fair_tol": float(bite.get("compounder_at_fair_tol", 0.02))}
-        ceilings = s.get("ceilings")
-        if ceilings:
-            ceilings = {b: {"normal": float(c["normal"]), "hard": float(c["hard"])} for b, c in ceilings.items()}
-        sleeves[str(key)] = Sleeve(
-            key=str(key), name=s.get("name", str(key)), label=s.get("label", str(key)), table=table,
-            cash_equivalents=cash, cash_label=s.get("cash_label") or (cash[0] if cash else "cash"),
-            ceilings=ceilings or None, bite=bite or None,
-            broker=(raw.get("broker") or {}).get(key, {}) or {})
+        key = str(key)
+        accounts = [str(a) for a in s.get("broker_accounts", [])]
+        for a in accounts:
+            if a in account_owner and account_owner[a] != key:
+                raise ConfigError(f"broker account '{a}' is mapped to two sleeves: {account_owner[a]} and {key}")
+            account_owner[a] = key
+        ceilings = {}
+        for b, c in (s.get("ceilings") or {}).items():
+            if b not in buckets:
+                raise ConfigError(f"sleeve {key}: ceilings override names unknown bucket '{b}'")
+            ceilings[b] = {"normal": float(c["normal"]), "hard": float(c["hard"])}
+        sl = Sleeve(key=key, label=str(s.get("label", key)),
+                    cash_equivalents=[str(c).upper() for c in s.get("cash_equivalents", [])],
+                    broker_accounts=accounts, ceilings=ceilings, add_size=_opt_float(s, "add_size"),
+                    cash_floor=_opt_float(s, "cash_floor"), name_cap=_opt_float(s, "name_cap"))
+        if sl.add_size is None and (sl.cash_floor is not None or sl.name_cap is not None):
+            raise ConfigError(f"sleeve {key}: cash_floor and name_cap need add_size")
+        sleeves[key] = sl
     if not sleeves:
         raise ConfigError(f"{CONFIG_NAME}: at least one sleeve is required under `sleeves:`")
     state_dir = p("state_dir", "state")
-    return Config(
-        root=root, levels_path=p("levels", "levels.yaml"), prose_path=p("prose", None),
-        state_path=state_dir / STATE_FILE, alerts_log=p("alerts_log", "alerts-log.md"),
-        holdings_path=p("holdings", "holdings.yaml"),
-        aliases={str(k): str(v) for k, v in (raw.get("aliases") or {}).items()},
-        sleeves=sleeves, broker_cash_asset_types=list(raw.get("broker_cash_asset_types", [])))
+    levels = p("levels", "levels.yaml")
+    alerts = p("alerts_log", "alerts-log.md")
+    assert state_dir is not None and levels is not None and alerts is not None
+    return Config(root=root, levels_path=levels, prose_path=p("prose", None),
+                  state_path=state_dir / STATE_FILE, alerts_log=alerts,
+                  holdings_path=p("holdings", "holdings.yaml"),
+                  aliases={str(k): str(v) for k, v in (raw.get("aliases") or {}).items()},
+                  buckets=buckets, sleeves=sleeves)

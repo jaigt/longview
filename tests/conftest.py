@@ -10,17 +10,16 @@ CONFIG = {
     "paths": {"levels": "levels.yaml", "prose": "prose.md", "state_dir": "state",
               "alerts_log": "alerts-log.md", "holdings": "holdings.yaml"},
     "aliases": {"CCC": "CCX"},
-    "sleeves": {
-        "core": {"name": "Core", "label": "core acct", "table": "distance", "cash_equivalents": ["MMF"],
-                 "ceilings": {"Compounder": {"normal": 0.20, "hard": 0.25},
-                              "Value": {"normal": 0.08, "hard": 0.10},
-                              "default": {"normal": 0.05, "hard": 0.06}}},
-        "side": {"name": "Side", "label": "side acct", "table": "deployment", "cash_equivalents": ["MMF"],
-                 "bite": {"size": 1000, "name_cap": 4000, "cash_floor": 1000, "compounder_at_fair_tol": 0.02}},
+    "buckets": {
+        "Growth": {"ceilings": {"normal": 0.20, "hard": 0.25}, "add_zone_vs_fair": 0.02,
+                   "on_trip": "Scale-in candidate."},
+        "Deep": {"ceilings": {"normal": 0.08, "hard": 0.10}, "on_trip": "Real discount."},
     },
-    "broker": {"core": {"account_contains": "A1", "exclude_asset_types": ["ETF"]},
-               "side": {"account_contains": "B2"}},
-    "broker_cash_asset_types": ["MUTUAL_FUND"],
+    "sleeves": {
+        "core": {"label": "core acct", "cash_equivalents": ["MMF"], "broker_accounts": ["A1", "A2"]},
+        "side": {"label": "side acct", "cash_equivalents": ["MMF"], "broker_accounts": ["B2"],
+                 "add_size": 1000, "name_cap": 4000, "cash_floor": 1000},
+    },
 }
 
 LEVELS = """\
@@ -31,7 +30,7 @@ names:
   AAA:
     name: Alpha
     type: ENTRY
-    bucket: Value
+    bucket: Deep
     sleeves: [core, side]
     fair: 100
     fair_label: "~$100"
@@ -40,7 +39,7 @@ names:
   BBB:
     name: Beta
     type: ADD
-    bucket: Compounder
+    bucket: Growth
     sleeves: [core]
     fair: 200
     fair_label: "~$200"
@@ -50,7 +49,7 @@ names:
   CCC:
     name: Gamma
     type: ENTRY
-    bucket: Compounder
+    bucket: Growth
     sleeves: [side]
     fair: 50
     fair_label: "~$50"

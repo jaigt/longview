@@ -12,17 +12,18 @@ from .config import ConfigError, find_workspace, load_config
 from .store import Workspace
 
 
-def _positions(path: Optional[str], cfg, quotes: dict) -> dict:
+def _positions(path: Optional[str], cfg, quotes: dict):
+    """Return (positions, warnings)."""
     if not path:
         if cfg.holdings_path and cfg.holdings_path.exists():
             path = str(cfg.holdings_path)
         else:
-            return {}
+            return {}, []
     if path.lower().endswith(".json"):
         from .adapters.broker_json import load_broker_json  # optional adapter, imported lazily
         return load_broker_json(path, cfg)
     from .holdings import load_holdings
-    return load_holdings(Path(path), cfg, quotes)
+    return load_holdings(Path(path), cfg, quotes), []
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -103,10 +104,11 @@ def run_tracker(args) -> int:
     home, fx = T.kv_list(args.home), T.kv_list(args.fx)
     today = T.parse_date(args.date)
     state = ws.load_state()
-    positions = _positions(args.positions, cfg, quotes)
+    positions, pos_warnings = _positions(args.positions, cfg, quotes)
     prior = [d for d in state.get("runs", {}) if d < today.isoformat()]
     alerts = ws.alerts_since(max(prior) if prior else None, today) if args.cmd == "render" else []
     res = T.compute(cfg, levels, quotes, home, fx, state, today, positions, alerts)
+    res["warnings"] = pos_warnings + res["warnings"]
     if args.cmd == "render":
         res["warnings"] = T.check_config(ws, levels) + res["warnings"]
 

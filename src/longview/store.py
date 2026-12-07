@@ -25,6 +25,9 @@ class Workspace:
             lv = yaml.safe_load(f)
         first = next(iter(self.cfg.sleeves))
         for sym, n in lv["names"].items():
+            if n.get("bucket") not in self.cfg.buckets:
+                raise ConfigError(f"{sym}: bucket '{n.get('bucket')}' is not defined under `buckets:` in "
+                                  f"longview.yaml (defined: {', '.join(self.cfg.buckets)})")
             n.setdefault("tiers", [])
             n.setdefault("markers", [])
             n.setdefault("sleeves", [first])
@@ -63,18 +66,13 @@ class Workspace:
                         "level": float(level.replace(",", "")), "line": line.strip()})
         return out
 
-    def alerts_since(self, since: Optional[str], today: dt.date, lookback_days: int = 7) -> List[dict]:
-        """Entries dated on or after the baseline run date `since` (the watch writes after that day's
-        brief, so a line dated `since` is unseen) and within `lookback_days` of `today`."""
-        out = []
-        for a in self.parse_alerts():
-            d = a["date"]
-            if since and d < since:
-                continue
-            if d > today.isoformat() or d < (today - dt.timedelta(days=lookback_days)).isoformat():
-                continue
-            out.append(a)
-        return out
+    def alerts_since(self, since: Optional[str], today: dt.date) -> List[dict]:
+        """Every entry dated on or after the last committed run `since` (the watch writes after that
+        day's brief, so a line dated `since` is unseen), however old, up to `today`. With no committed
+        run there is no "since": nothing is returned, so a first run does not replay the whole log."""
+        if not since:
+            return []
+        return [a for a in self.parse_alerts() if since <= a["date"] <= today.isoformat()]
 
     def alert_exists(self, date: str, sym: str, level: float) -> bool:
         return any(a["date"] == date and a["symbol"] == sym and abs(a["level"] - level) < 1e-6

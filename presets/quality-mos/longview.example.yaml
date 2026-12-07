@@ -1,0 +1,28 @@
+# Example workspace config for the quality / margin-of-safety preset. Copy to your workspace as
+# longview.yaml and edit. Sleeve names, accounts and dollar sizes below are invented placeholders.
+version: 1
+paths:
+  levels: context/levels.yaml
+  prose: context/watch-config.md
+  state_dir: state
+  alerts_log: alerts-log.md
+  holdings: holdings.yaml
+buckets:
+  Compounder:
+    ceilings: {normal: 0.20, hard: 0.25}
+    add_zone_vs_fair: 0.02     # a quality compounder within 2% above fair is still an add candidate
+    on_trip: "The first tier sits at or near fair by design: a scale-in candidate, not an automatic buy. Run the on-trip checklist first."
+  Value:
+    ceilings: {normal: 0.08, hard: 0.10}
+    on_trip: "A genuine discount to mid-cycle value. Run the on-trip checklist (is the drop sentiment, or the thesis breaking?) before acting."
+sleeves:
+  main:
+    label: "Main account"
+    cash_equivalents: [MMF]
+  family:
+    label: "Family account"
+    cash_equivalents: [MMF]
+    broker_accounts: ["Family brokerage 0001"]
+    add_size: 5000
+    cash_floor: 5000
+    name_cap: 20000

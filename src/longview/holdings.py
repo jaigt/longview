@@ -6,8 +6,8 @@
         - {symbol: MMF, shares: 500}                     # a cash-equivalent symbol: shares = dollars
 
 Market value is shares x the quote's last price (falling back to prev_close, then cost basis;
-cash-equivalents default to $1/share). Returns the same shape the sizing code consumes:
-{sleeve: {"sleeve_value", "cash", "total", "names": {SYM: {qty, mv, avg, day_pnl, open_pnl}}}}.
+cash-equivalents default to $1/share). Returns {sleeve: {"invested", "cash", "total",
+"names": {SYM: {qty, mv, avg, day_pnl, open_pnl}}}}. Only the sleeve's cash_equivalents are cash.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def load_holdings(path: Path, cfg: Config, quotes: Dict[str, dict]) -> dict:
         sl = cfg.sleeves.get(key)
         if sl is None:
             continue
-        names, value, cash = {}, 0.0, 0.0
+        names, invested, cash = {}, 0.0, 0.0
         for e in entries or []:
             sym = str(e["symbol"]).upper().replace("/", ".")
             qty = float(e.get("shares", 0))
@@ -41,6 +41,6 @@ def load_holdings(path: Path, cfg: Config, quotes: Dict[str, dict]) -> dict:
             names[sym] = {"qty": qty, "mv": mv, "avg": cost,
                           "day_pnl": qty * (q["last"] - prev) if q.get("last") and prev else None,
                           "open_pnl": mv - qty * cost if cost else None}
-            value += mv
-        out[key] = {"sleeve_value": value, "cash": cash, "names": names, "total": value + cash}
+            invested += mv
+        out[key] = {"invested": invested, "cash": cash, "names": names, "total": invested + cash}
     return out

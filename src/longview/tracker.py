@@ -91,6 +91,18 @@ def kv_list(items: List[str]) -> Dict[str, float]:
 
 
 # ----------------------------------------------------------------------------- core computation
+def add_reason(cfg: Config, r: dict, key: str) -> str:
+    """Why a name is an add candidate in sleeve `key` ("" if it is not)."""
+    if key not in r["sleeves"] or key in r.get("no_add", []):
+        return ""  # no_add: a logged decision closed further adds in this sleeve
+    if any(t["tripped"] or t["logged_trip"] for t in r["tiers"]):
+        return "tripped"
+    zone = cfg.buckets[r["bucket"]].add_zone_vs_fair
+    if zone is not None and r["vs_fair"] is not None and r["vs_fair"] <= zone:
+        return "inside add zone vs fair"
+    return ""
+
+
 def compute(cfg: Config, levels: dict, quotes: dict, home: Dict[str, float], fx: Dict[str, float],
             state: dict, today: dt.date, positions: dict, alerts: List[dict]) -> dict:
     band = levels.get("proximity_band_pct", 10) / 100
@@ -145,7 +157,8 @@ def compute(cfg: Config, levels: dict, quotes: dict, home: Dict[str, float], fx:
             reset = str(t.get("clock_reset")) if t.get("clock_reset") else None
             if reset and (clk.get("count_since") is None or reset > str(clk["count_since"])):
                 clk = {"count": 0, "count_since": reset, "dates": []}
-            logged_trip = any(a["level"] <= lvl + 1e-6 and (clk.get("count_since") is None or a["date"] >= str(clk["count_since"]))
+            # a logged trip belongs to exactly the tier whose level it names
+            logged_trip = any(abs(a["level"] - lvl) < 1e-6 and (clk.get("count_since") is None or a["date"] >= str(clk["count_since"]))
                               for a in alerts_by_sym.get(sym, []))
             # resolved_by + reopen_below: a logged pass suspends the tier (no trip, no clock) until a
             # close <= reopen_below.
@@ -208,45 +221,39 @@ def compute(cfg: Config, levels: dict, quotes: dict, home: Dict[str, float], fx:
         pos = positions.get(key)
         if not pos:
             continue
-        if sl.ceilings:
+        total = pos["total"]
+        weights: Dict[str, dict] = {}
+        for sym, r in rows.items():
+            held = pos["names"].get(sym)
+            if not held:
+                continue
+            bk = cfg.buckets[r["bucket"]]
+            c = sl.ceilings.get(r["bucket"]) or {"normal": bk.normal, "hard": bk.hard}
+            w = held["mv"] / total if total else None
+            weights[sym] = {"weight": w, "mv": held["mv"], "qty": held["qty"], "avg": held["avg"],
+                            "headroom_normal": max(0.0, c["normal"] * total - held["mv"]),
+                            "headroom_hard": max(0.0, c["hard"] * total - held["mv"]),
+                            "ceiling_normal": c["normal"], "ceiling_hard": c["hard"],
+                            "over_hard": (w is not None and w > c["hard"]),
+                            "day_pnl": held.get("day_pnl"), "open_pnl": held.get("open_pnl")}
+        adds: Dict[str, dict] = {}
+        if sl.add_size:
             for sym, r in rows.items():
-                held = pos["names"].get(sym)
-                if not held:
+                reason = add_reason(cfg, r, key)
+                if not reason:
                     continue
-                w = held["mv"] / pos["sleeve_value"] if pos["sleeve_value"] else None
-                c = sl.ceilings.get(r["bucket"]) or sl.ceilings.get("default") or {"normal": 0.08, "hard": 0.10}
-                normal, hard = c["normal"], c["hard"]
-                sizing[key][sym] = {"weight": w, "mv": held["mv"], "qty": held["qty"], "avg": held["avg"],
-                                    "headroom_normal": max(0.0, normal * pos["sleeve_value"] - held["mv"]),
-                                    "headroom_hard": max(0.0, hard * pos["sleeve_value"] - held["mv"]),
-                                    "ceiling_normal": normal, "ceiling_hard": hard,
-                                    "over_hard": (w is not None and w > hard),
-                                    "day_pnl": held.get("day_pnl"), "open_pnl": held.get("open_pnl")}
-            sizing[key]["_sleeve"] = {"value": pos["sleeve_value"], "cash": pos["cash"]}
-        elif sl.bite:
-            b = sl.bite
-            for sym, r in rows.items():
-                if key not in r["sleeves"] or key in r.get("no_add", []):
-                    continue  # no_add: a logged decision closed further adds in this sleeve
-                held = pos["names"].get(sym, {"mv": 0.0, "qty": 0.0})
-                addable, reason = False, ""
-                if any(t["tripped"] or t["logged_trip"] for t in r["tiers"]):
-                    addable, reason = True, "tripped"
-                elif r["bucket"] == "Compounder" and r["vs_fair"] is not None and r["vs_fair"] <= b["compounder_at_fair_tol"]:
-                    addable, reason = True, "Compounder at/below fair"
-                if not addable:
-                    continue
-                shares = math.ceil(b["size"] / r["spot"])
+                held = pos["names"].get(sym, {"mv": 0.0})
+                shares = math.ceil(sl.add_size / r["spot"])
                 cost = shares * r["spot"]
                 post_mv = held["mv"] + cost
-                sizing[key][sym] = {
-                    "reason": reason, "shares": shares, "cost": cost, "held_mv": held["mv"],
-                    "post_weight": post_mv / pos["total"] if pos["total"] else None,
-                    "cash_left": pos["cash"] - cost, "under_cap": post_mv <= b["name_cap"],
-                    "cash_after_below_floor": (pos["cash"] - cost) < b["cash_floor"],
-                    "cash_sufficient": pos["cash"] >= cost, "bucket": r["bucket"],
-                }
-            sizing[key]["_sleeve"] = {"value": pos["sleeve_value"], "cash": pos["cash"], "total": pos["total"]}
+                adds[sym] = {"reason": reason, "shares": shares, "cost": cost, "held_mv": held["mv"],
+                             "post_weight": post_mv / total if total else None,
+                             "cash_left": pos["cash"] - cost,
+                             "over_cap": sl.name_cap is not None and post_mv > sl.name_cap,
+                             "below_floor": sl.cash_floor is not None and (pos["cash"] - cost) < sl.cash_floor,
+                             "cash_sufficient": pos["cash"] >= cost}
+        sizing[key] = {"weights": weights, "adds": adds,
+                       "sleeve": {"invested": pos["invested"], "cash": pos["cash"], "total": total}}
 
     return {"date": today.isoformat(), "last_commit": last_date, "rows": rows, "sizing": sizing,
             "fx": fx_used, "warnings": warnings, "alerts_since_last": alerts}
@@ -312,94 +319,64 @@ def render_markdown(res: dict, cfg: Config) -> str:
             f"**{sym}** {t['name']} ≤ {fmt_level(t['level'])}{' (spot through it today)' if t.get('touched') else ''} → reopens on a close ≤ {fmt_level(float(t['reopen_below']))} {t['resolved_by']}"
             for sym, t in resolved))
     for key, sl in cfg.sleeves.items():
-        if not sl.bite:
+        if not sl.add_size:
             continue
-        b = sl.bite
-        bite = res["sizing"].get(key, {})
-        if not bite:  # no positions supplied: still surface addable names, without the bite math
+        adds = res["sizing"].get(key, {}).get("adds")
+        if adds is None:  # no positions supplied: still surface add candidates, without the add math
             for sym, r in sorted(rows.items()):
-                if key not in r["sleeves"] or key in r.get("no_add", []):
-                    continue
-                tripped = any(t["tripped"] or t["logged_trip"] for t in r["tiers"])
-                at_fair = r["bucket"] == "Compounder" and r["vs_fair"] is not None and r["vs_fair"] <= b["compounder_at_fair_tol"]
-                if tripped or at_fair:
-                    cands.append(f"- **[{sl.name}] {sym}** {'tripped' if tripped else 'Compounder at/below fair'} ({fmt_pct(r['vs_fair'])} vs fair) — no positions file supplied, so no bite math; pass --positions")
-        for sym, s in sorted(bite.items()):
-            if sym.startswith("_"):
-                continue
-            cap = f"under {fmt_k(b['name_cap'])} cap" if s["under_cap"] else f"**would breach the {fmt_k(b['name_cap'])} cap**"
-            floor = f" · **last bite before new cash** (cash after < {fmt_k(b['cash_floor'])} floor)" if s["cash_after_below_floor"] else ""
-            cashok = "" if s["cash_sufficient"] else f" · **cash insufficient for a {fmt_k(b['size'])} bite**"
-            cands.append(f"- **[{sl.name}] {sym}** {s['reason']} — {s['shares']} sh ≈ {fmt_money(s['cost'],0)} → post-add {fmt_pct(s['post_weight'],1,False)} of sleeve · cash left {fmt_money(s['cash_left'],0)} · {cap}{floor}{cashok}")
+                reason = add_reason(cfg, r, key)
+                if reason:
+                    cands.append(f"- **[{sl.label}] {sym}** {reason} ({fmt_pct(r['vs_fair'])} vs fair) — no positions supplied, so no add math; pass --positions")
+            continue
+        for sym, s in sorted(adds.items()):
+            cap = f" · **would exceed the {fmt_k(sl.name_cap)} name cap**" if s["over_cap"] and sl.name_cap else ""
+            floor = f" · **cash after < {fmt_k(sl.cash_floor)} floor**" if s["below_floor"] and sl.cash_floor else ""
+            cashok = "" if s["cash_sufficient"] else f" · **cash insufficient for a {fmt_k(sl.add_size or 0)} add**"
+            cands.append(f"- **[{sl.label}] {sym}** {s['reason']} — {s['shares']} sh ≈ {fmt_money(s['cost'],0)} → post-add {fmt_pct(s['post_weight'],1,False)} of sleeve · cash left {fmt_money(s['cash_left'],0)}{cap}{floor}{cashok}")
     out.extend(cands if cands else ["- none"])
 
-    markers_done = False
     for key, sl in cfg.sleeves.items():
-        if sl.table == "distance":
+        out.append("")
+        out.append(f"#### Distance-to-trip — {sl.label}")
+        out.append("| Name | Type | Bucket | Spot | Δ day | Fair | vs fair | Nearest tier | Dist | Δ vs last | trip N/3 | Flag | Checklist |")
+        out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        sz = res["sizing"].get(key, {})
+        weights = sz.get("weights", {})
+        mine = {s: r for s, r in rows.items() if key in r["sleeves"]}
+        for sym, r in sorted(mine.items(), key=lambda kv: (0 if "TRIPPED" in kv[1]["flags"] else 1, kv[1]["nearest"]["dist"] if kv[1]["nearest"] else 9)):
+            n = r["nearest"]
+            near = f"{n['name']} ≤ {fmt_level(n['level'])}" if n else "—"
+            dist = dist_cell(n) if n else "—"
+            if "TRIPPED" in r["flags"]:
+                checklist = "**⚠︎ WORK THE ON-TRIP CHECKLIST**"
+            elif key in r.get("no_add", []):
+                checklist = "adds closed by a logged decision (no_add)"
+            else:
+                checklist = "—"
+            flag = ", ".join(r["flags"])
+            w = weights.get(sym)
+            if w and w.get("weight") is not None:
+                flag += f" · {fmt_pct(w['weight'],1,False)} held"
+            out.append(f"| **{sym}** | {r['type']} | {r['bucket']} | {_spot_cell(r)} | {fmt_pct(r['day_pct'])} | {r['fair_label'] or fmt_money(r['fair'])} | {fmt_pct(r['vs_fair'])} | {near} | {dist} | {delta_cell(r)} | {clock_cell(r)} | {flag} | {checklist} |")
+        mk = [(sym, m) for sym, r in sorted(mine.items()) for m in r["markers"]]
+        if mk:
             out.append("")
-            out.append(f"#### Distance-to-trip — {sl.label}")
-            out.append("| Name | Type | Bucket | Spot | Δ day | Fair | vs fair | Nearest tier | Dist | Δ vs last | trip N/3 | Flag | Checklist |")
-            out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
-            sz = res["sizing"].get(key, {})
-            for sym, r in sorted(rows.items(), key=lambda kv: (0 if "TRIPPED" in kv[1]["flags"] else 1, kv[1]["nearest"]["dist"] if kv[1]["nearest"] else 9)):
-                if key not in r["sleeves"]:
-                    continue
-                n = r["nearest"]
-                near = f"{n['name']} ≤ {fmt_level(n['level'])}" if n else "—"
-                dist = dist_cell(n) if n else "—"
-                checklist = "**⚠︎ WORK THE ON-TRIP CHECKLIST**" if "TRIPPED" in r["flags"] else "—"
-                flag = ", ".join(r["flags"])
-                w = sz.get(sym)
-                if w and w.get("weight") is not None:
-                    flag += f" · {fmt_pct(w['weight'],1,False)} held"
-                out.append(f"| **{sym}** | {r['type']} | {r['bucket']} | {_spot_cell(r)} | {fmt_pct(r['day_pct'])} | {r['fair_label'] or fmt_money(r['fair'])} | {fmt_pct(r['vs_fair'])} | {near} | {dist} | {delta_cell(r)} | {clock_cell(r)} | {flag} | {checklist} |")
-            if not markers_done:
-                markers_done = True
-                mk = [(sym, m) for sym, r in rows.items() for m in r["markers"]]
-                if mk:
-                    out.append("")
-                    out.append("Markers (informational, never trip): " + " · ".join(f"{sym} {m['name']}: {fmt_pct(m['dist'])} away" for sym, m in mk))
-            if sl.ceilings and sz:
-                s = sz["_sleeve"]
-                out.append("")
-                out.append(f"Sleeve {sl.label}: single names {fmt_money(s['value'],0)}, cash {fmt_money(s['cash'],0)}" + (" — **$0 cash: any add needs a sale (construction constraint, not a price judgement)**" if s["cash"] < 1 else ""))
-                out.append("")  # a Markdown table cannot start mid-paragraph
-                out.append("| Held | Weight | Ceiling (normal / hard) | $ headroom to normal | Day P&L | Open P&L |")
-                out.append("|---|---|---|---|---|---|")
-                for sym, w in sorted(sz.items(), key=lambda kv: -(kv[1].get("weight") or 0) if not kv[0].startswith("_") else 1):
-                    if sym.startswith("_"):
-                        continue
-                    over = " **over hard ceiling — no adds, not a trim trigger**" if w["over_hard"] else ""
-                    out.append(f"| {sym} | {fmt_pct(w['weight'],1,False)}{over} | {fmt_pct(w['ceiling_normal'],0,False)} / {fmt_pct(w['ceiling_hard'],0,False)} | {fmt_money(w['headroom_normal'],0)} | {fmt_money(w['day_pnl'])} | {fmt_money(w['open_pnl'])} |")
-        else:
-            bite = res["sizing"].get(key, {})
+            out.append("Markers (informational, never trip): " + " · ".join(f"{sym} {m['name']}: {fmt_pct(m['dist'])} away" for sym, m in mk))
+        if not sz:
+            continue
+        s = sz["sleeve"]
+        out.append("")
+        out.append(f"Sleeve {sl.label}: positions {fmt_money(s['invested'],0)}, cash {fmt_money(s['cash'],0)}" + (" — **$0 cash: any add needs a sale (construction constraint, not a price judgement)**" if s["cash"] < 1 else ""))
+        out.append("")  # a Markdown table cannot start mid-paragraph
+        out.append("| Held | Weight | Ceiling (normal / hard) | $ headroom to normal | Day P&L | Open P&L |")
+        out.append("|---|---|---|---|---|---|")
+        for sym, w in sorted(weights.items(), key=lambda kv: -(kv[1].get("weight") or 0)):
+            over = " **over hard ceiling — no adds, not a trim trigger**" if w["over_hard"] else ""
+            out.append(f"| {sym} | {fmt_pct(w['weight'],1,False)}{over} | {fmt_pct(w['ceiling_normal'],0,False)} / {fmt_pct(w['ceiling_hard'],0,False)} | {fmt_money(w['headroom_normal'],0)} | {fmt_money(w['day_pnl'])} | {fmt_money(w['open_pnl'])} |")
+        if sl.add_size:
+            floor = f" · cash floor {fmt_k(sl.cash_floor)}" if sl.cash_floor is not None else ""
             out.append("")
-            out.append(f"#### Deployment — {sl.name} ({sl.label})")
-            if bite.get("_sleeve") and sl.bite:
-                s = bite["_sleeve"]
-                size = sl.bite["size"]
-                out.append(f"Sleeve: equities {fmt_money(s['value'],0)} + {sl.cash_label} {fmt_money(s['cash'],0)} = {fmt_money(s['total'],0)} · bites: {int(s['cash'] // size)} × {fmt_k(size)} available")
-                out.append("")  # blank line before the table
-            out.append("| Name | Bucket | Spot | Fair | vs fair | Nearest tier | Dist | Δ vs last | trip N/3 | Read |")
-            out.append("|---|---|---|---|---|---|---|---|---|---|")
-            tol = sl.bite["compounder_at_fair_tol"] if sl.bite else 0.02
-            for sym, r in sorted(rows.items(), key=lambda kv: (kv[1]["vs_fair"] if kv[1]["vs_fair"] is not None else 9)):
-                if key not in r["sleeves"]:
-                    continue
-                n = r["nearest"]
-                near = f"{n['name']} ≤ {fmt_level(n['level'])}" if n else "—"
-                dist = dist_cell(n) if n else "—"
-                if key in r.get("no_add", []):
-                    read = "held — adds closed by a logged decision (no_add); not a candidate"
-                elif any(t["tripped"] or t["logged_trip"] for t in r["tiers"]):
-                    read = "tripped — run the checklist"
-                elif r["vs_fair"] is not None and r["vs_fair"] < -0.005:
-                    read = f"{fmt_pct(-r['vs_fair'],1,False)} below fair" + (" — live add on price (Compounder)" if r["bucket"] == "Compounder" else " — Value wants a real discount")
-                elif r["vs_fair"] is not None and r["vs_fair"] <= tol:
-                    read = "at fair" + (" — scale-in candidate (Compounder)" if r["bucket"] == "Compounder" else "")
-                else:
-                    read = f"{fmt_pct(r['vs_fair'],1,False)} above fair — no MoS"
-                out.append(f"| **{sym}** | {r['bucket']} | {_spot_cell(r)} | {r['fair_label'] or fmt_money(r['fair'])} | {fmt_pct(r['vs_fair'])} | {near} | {dist} | {delta_cell(r)} | {clock_cell(r)} | {read} |")
+            out.append(f"Adds available: {int(s['cash'] // sl.add_size)} × {fmt_k(sl.add_size)} (cash {fmt_money(s['cash'],0)}{floor})")
 
     quiet = [sym for sym, r in sorted(rows.items()) if r["flags"] == ["quiet"]]
     out.append("")
@@ -437,12 +414,13 @@ def commit_state(ws: Workspace, state: dict, res: dict) -> None:
     ws.save_state(state)
 
 
+
 # ----------------------------------------------------------------------------- check
 def check_config(ws: Workspace, levels: dict) -> List[str]:
     """Every level/fair in the levels file must appear in that ticker's section of the prose file.
 
     Prose convention: `## Active` contains one `### SYM — title` section per name; each active
-    name's section contains the word ACTIVE, each tier level as a dollar amount, and the fair label."""
+    name's section contains the whole word ACTIVE, each tier level as a dollar amount, and the fair label."""
     if ws.prose_path is None:
         return []
     pname, lname = ws.prose_path.name, ws.levels_path.name
@@ -453,11 +431,12 @@ def check_config(ws: Workspace, levels: dict) -> List[str]:
     sections: Dict[str, str] = {}
     for m in re.finditer(r"^### ([A-Z.]+)\b[^\n]*\n(.*?)(?=^### |^## |\Z)", md, re.S | re.M):
         sections[m.group(1)] = m.group(2)
-    alias = ws.cfg.aliases
+    alias: Dict[str, str] = ws.cfg.aliases
     for sym, n in levels["names"].items():
-        sec = sections.get(alias.get(sym, sym))
+        heading: str = alias.get(str(sym), str(sym))
+        sec = sections.get(heading)
         if sec is None:
-            problems.append(f"{sym}: no '### {alias.get(sym, sym)} —' section in {pname}")
+            problems.append(f"{sym}: no '### {heading} —' section in {pname}")
             continue
         for t in n.get("tiers", []):
             lvl = fmt_level(float(t["level"]))[1:]
@@ -467,9 +446,9 @@ def check_config(ws: Workspace, levels: dict) -> List[str]:
             lbl = n["fair_label"].lstrip("~").split()[0]
             if lbl and lbl not in sec:
                 problems.append(f"{sym}: fair label '{n['fair_label']}' not found in its section")
-        if n.get("status") == "active" and "ACTIVE" not in sec:
+        if n.get("status") == "active" and not re.search(r"\bACTIVE\b", sec):
             problems.append(f"{sym}: YAML says active but the section does not say ACTIVE")
-    yaml_syms = {alias.get(s, s) for s in levels["names"]}
+    yaml_syms = {alias.get(str(s), str(s)) for s in levels["names"]}
     active_md = re.search(r"^## Active\n(.*?)^## ", md, re.S | re.M)
     if active_md:
         for m in re.finditer(r"^### ([A-Z.]+)\b", active_md.group(1), re.M):
@@ -480,29 +459,27 @@ def check_config(ws: Workspace, levels: dict) -> List[str]:
 
 # ----------------------------------------------------------------------------- watch
 def run_watch(ws: Workspace, res: dict, append: bool) -> str:
+    """Report trips; with `append`, write one log line per tripped tier (skipping any already logged)."""
     out: List[str] = []
     trips: List[str] = []
     terse: List[str] = []
     for sym, r in sorted(res["rows"].items()):
-        hit = [t for t in r["tiers"] if t["tripped"]]
+        hit = sorted((t for t in r["tiers"] if t["tripped"]), key=lambda t: -t["level"])
         if hit:
-            deepest = min(hit, key=lambda t: t["level"])
-            if r["bucket"] == "Compounder":
-                msg = (f"⚠️ {sym} (`{r['type']}` · Compounder) reached its **{deepest['name']}** trip — {fmt_money(r['spot'])} (≤ {fmt_level(deepest['level'])}). "
-                       f"The starter sits at/near fair by design — a scale-in candidate, not an automatic buy; run the on-trip checklist first. {r['note'] or ''}")
-            else:
-                msg = (f"⚠️ {sym} (`{r['type']}` · Value) entered its margin-of-safety zone — {fmt_money(r['spot'])} (≤ {fmt_level(deepest['level'])}, {deepest['name']}). "
-                       f"Genuine discount to mid-cycle — run the on-trip checklist (confirm the drop is sentiment, not the thesis breaking) before acting. {r['note'] or ''}")
-            trips.append(msg)
-            line = f"- {res['date']} — {sym} {fmt_money(r['spot'])} reached ≤{fmt_level(deepest['level'])[1:]} trip ({r['bucket']} / {r['type']} · {deepest['name']})"
-            if append:
-                if ws.alert_exists(res["date"], sym, deepest["level"]):
-                    trips.append(f"  (alerts-log already has this trip for {res['date']} — not re-appended)")
+            deepest = hit[-1]
+            on_trip = ws.cfg.buckets[r["bucket"]].on_trip
+            head = f"⚠️ {sym} (`{r['type']}` · {r['bucket']}) reached its **{deepest['name']}** trip — {fmt_money(r['spot'])} (≤ {fmt_level(deepest['level'])})."
+            trips.append(" ".join(x for x in (head, on_trip, r["note"]) if x))
+            for t in hit:
+                line = f"- {res['date']} — {sym} {fmt_money(r['spot'])} reached ≤{fmt_level(t['level'])[1:]} trip ({r['bucket']} / {r['type']} · {t['name']})"
+                if append:
+                    if ws.alert_exists(res["date"], sym, t["level"]):
+                        trips.append(f"  (alerts-log already has the {t['name']} trip for {res['date']} — not re-appended)")
+                    else:
+                        ws.append_alert(line)
+                        trips.append(f"  → appended to alerts-log: `{line[2:]}`")
                 else:
-                    ws.append_alert(line)
-                    trips.append(f"  → appended to alerts-log: `{line[2:]}`")
-            else:
-                trips.append(f"  (dry run — would append: `{line[2:]}`)")
+                    trips.append(f"  (dry run — would append: `{line[2:]}`)")
         else:
             n = r["nearest"]
             terse.append(f"No action — {sym} {fmt_money(r['spot'])}, {fmt_pct(n['dist'])} above the {fmt_level(n['level'])} {n['name']} trip." if n else f"No action — {sym} {fmt_money(r['spot'])}.")
