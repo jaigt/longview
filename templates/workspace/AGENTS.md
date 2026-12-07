@@ -33,7 +33,7 @@ Load what the task needs, not everything.
 | A number looks wrong, or a tool misbehaves | `context/known-data-gaps.md` |
 | Trips that fired after the close | `alerts-log.md` (written only by the CLI) |
 | Prior research on anything | `research/`; check a note's `status` before citing it |
-| Frontmatter schemas, file names, brief layout | `conventions.md` |
+| Frontmatter schemas, file names, brief layout, citing evidence, the review finding schema | `conventions.md` |
 | What yesterday's brief said | only the read (above the rule) of the latest file in `briefs/` |
 
 ## Which command owns which number
@@ -48,6 +48,7 @@ Load what the task needs, not everything.
 | Annual fundamentals: revenue, margins, EPS, free cash flow, ROIC | `longview edgar fundamentals SYM` |
 | Recent material filings (a clean run is a verified negative) | `longview edgar filings` |
 | Trailing P/E at past dates; P/E percentile in the name's own history | `longview valuation pe-at` / `longview valuation history` |
+| Price change against trailing-EPS change over a span, and its divergence class (thresholds printed with the table) | `longview screen divergence` |
 | Reviews due | `longview journal due` |
 | Is the workspace consistent; is a brief within budget and sourced | `longview validate [--brief PATH]` |
 

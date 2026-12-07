@@ -141,6 +141,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="saved `valuation history --json` result file (repeatable); *.json in <state_dir>/valuation/ are read too")
     cp.add_argument("--theme", choices=["auto", "light", "dark"], default="auto",
                     help="auto follows the viewer's colour scheme (default)")
+    from .screen_cli import add_commands as add_screen_commands
+    add_screen_commands(top, WS_HELP)  # screen divergence (sets args.run)
     return ap
 
 

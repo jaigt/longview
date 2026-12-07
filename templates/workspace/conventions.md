@@ -6,6 +6,8 @@ the brief rules below; when this file and the CLI disagree, the CLI is what runs
 ## File names
 
 - Research note: `research/YYYY-MM-DD-slug.md` (for example `2026-01-15-AAA-valuation-anchor.md`).
+  Fixed slugs: `SYMBOL-one-pager`, `SYMBOL-review` (a committee review), `discovery-screen`,
+  `divergence-screen`.
 - Journal entry: `journal/YYYY-MM-DD-SYMBOL-action.md` (for example `2026-01-15-AAA-pass.md`).
 - Brief: `briefs/brief-YYYY-MM-DD.md`.
 - Files starting with `_` are templates and are never validated as notes. Templates mark every blank
@@ -19,7 +21,7 @@ Research is read mostly by a future agent, so every note says whether it is live
 ```yaml
 ---
 type: valuation-anchor    # required: deep-dive | valuation-anchor | screen | earnings-preview | earnings |
-                          #   comparison | sector | thematic | methodology | one-pager | pass
+                          #   comparison | sector | thematic | methodology | one-pager | pass | review
 tickers: [AAA]            # required: a list; [] for a note about no single name
 status: active            # required: active | superseded | archived
 created: 2026-01-15       # required
@@ -63,6 +65,60 @@ pass_type: own-only-cheaper   # required when action is pass: wont-own | own-onl
   `longview journal due` lists what is due, and `longview validate` warns on overdue reviews.
 - The journal holds calendar checkpoints on decisions already made. Undone analysis belongs in
   `context/research-queue.md`.
+
+## Citing evidence
+
+Every data command appends what it fetched or derived to `state/evidence.jsonl`, one JSON object per line
+with an `id` (`ev-` and 16 hex digits), `symbol`, `field`, `key` and `value`. `valuation` and `screen`
+print the ids of the numbers they report; for the rest, find the line by symbol and field, for example
+`grep '"symbol":"AAA"' state/evidence.jsonl | grep '"field":"roic"'` (keys and values are written without
+spaces). A claim is **traceable** when it cites an id whose value matches it, or a link to a primary
+source (a filing on sec.gov, the company's own release) that states it. Anything else is unverified.
+
+## Review findings
+
+A committee review (the `review` skill) runs three isolated passes: bull, bear and verifier. Each pass
+returns one finding in this shape and nothing else; only findings reach the agent that writes the
+synthesis.
+
+```yaml
+pass: bull                 # bull | bear | verifier
+stance: supports           # supports | opposes | neutral, toward the proposal as worded
+confidence: medium         # low | medium | high (below)
+summary: >-                # 120 words at most, plain sentences, no number that is not in a claim
+  ...
+claims:                    # every decision-relevant factual claim, one per item
+  - id: B1                 # pass letter (B bull, R bear, V verifier) and a number
+    text: "TTM diluted EPS rose 12% over the year while the price fell 20%"
+    evidence: [ev-0123456789abcdef]   # evidence-log ids or primary-source links; [] if none
+risks:                     # what could go wrong for the proposal, most serious first
+  - "..."
+would_change: "the observable fact that would flip this stance"
+# verifier only:
+hard_limits:               # every limit, in this order, each with a result
+  - limit: sizing-ceiling  # sizing-ceiling | concentration | logged-pass | no-add
+    result: pass           # pass | breach | not-checked
+    detail: "post-add weight from `longview tracker render`, against the bucket's ceiling"
+    evidence: [...]
+claim_checks:              # one per claim handed to the verifier
+  - claim: C3
+    result: supported      # supported | unsupported | contradicted
+    note: "the cited id holds 0.118, not 0.12: rounds correctly"
+```
+
+- **Confidence.** `high`: the stance rests on traceable claims that agree with each other and no hard
+  limit is in doubt. `medium`: the main claims are traceable but a material question is open. `low`: the
+  stance leans on judgment, unverified numbers or a single source.
+- **Hard limits win.** A `breach` is reported first in the synthesis and is never outweighed by the other
+  passes, however confident. The limits: a **sizing ceiling** (the post-trade weight against the bucket's
+  ceiling in `longview.yaml`, the normal ceiling at or below fair and the hard one at a fat-pitch tier);
+  the portfolio's **concentration** level; a **logged pass** on the name whose reopen condition has not
+  been met (a `wont-own` pass is never reopened by price); a sleeve listed in the name's **no-add** list
+  in `context/levels.yaml`. `not-checked` says why (for example, no quotes for today).
+- **Unsupported claims are dropped.** The synthesis keeps only `supported` claims, and lists every
+  dropped one with the reason. A stance whose claims were all dropped is reported as unsupported.
+- The synthesis is a research note of type `review`, one page above an appendix that holds the three
+  findings verbatim.
 
 ## Briefs
 
