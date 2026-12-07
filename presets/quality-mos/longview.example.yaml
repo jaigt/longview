@@ -26,3 +26,8 @@ sleeves:
     add_size: 5000
     cash_floor: 5000
     name_cap: 20000
+data:
+  price_provider: yfinance   # install with: pip install 'longview[yfinance]'
+  # SEC EDGAR asks every client to identify itself. Put your own name and email here, or set
+  # LONGVIEW_SEC_CONTACT instead of keeping it in this file.
+  # sec_contact: "Your Name you@example.com"

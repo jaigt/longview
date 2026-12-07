@@ -1,0 +1,4 @@
+{"_note": "Hand-built in the documented shape of https://www.sec.gov/files/company_tickers.json; www.sec.gov refused the generic recording identity.",
+ "0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."},
+ "1": {"cik_str": 1067983, "ticker": "BRK-B", "title": "BERKSHIRE HATHAWAY INC"},
+ "2": {"cik_str": 9999901, "ticker": "FRGN", "title": "Example Foreign Filer (synthetic)"}}

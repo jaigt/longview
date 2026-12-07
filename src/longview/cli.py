@@ -1,4 +1,13 @@
-"""`longview` console entry point. Currently one command group: `longview tracker`."""
+"""`longview` console entry point.
+
+    tracker    margin-of-safety tracker (reads saved quotes; never fetches)
+    quotes     fetch regular-session closes into a dated quotes file the tracker reads
+    edgar      SEC EDGAR annual fundamentals and recent material filings
+    valuation  trailing P/E as of past dates and its percentile in the symbol's own history
+
+Exit codes: 0 ok · 1 a data failure (or, for `edgar filings`, something was filed) ·
+2 configuration or usage error · 3 `edgar filings` found nothing but could not check every symbol.
+"""
 from __future__ import annotations
 
 import argparse
@@ -26,11 +35,26 @@ def _positions(path: Optional[str], cfg, quotes: dict):
     return load_holdings(Path(path), cfg, quotes), []
 
 
+def _quote_extras(paths: List[str]) -> tuple:
+    """Home-listing closes and FX rates saved by `quotes fetch` ({"home": {...}, "fx": {...}})."""
+    home: dict = {}
+    fx: dict = {}
+    for p in paths or []:
+        data = T.load_json(p)
+        if isinstance(data, dict):
+            home.update({str(k).upper(): float(v) for k, v in (data.get("home") or {}).items()})
+            fx.update({str(k).upper(): float(v) for k, v in (data.get("fx") or {}).items()})
+    return home, fx
+
+
+WS_HELP = "workspace root containing longview.yaml (default: search upward from cwd)"
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="longview")
     top = ap.add_subparsers(dest="group", required=True)
     tp = top.add_parser("tracker", help="margin-of-safety tracker")
-    tp.add_argument("--workspace", help="workspace root containing longview.yaml (default: search upward from cwd)")
+    tp.add_argument("--workspace", help=WS_HELP)
     sub = tp.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("symbols", help="print the symbols to quote")
@@ -56,7 +80,157 @@ def build_parser() -> argparse.ArgumentParser:
     pc.add_argument("--set", type=int, help="set the count")
     pc.add_argument("--since", help="count_since date YYYY-MM-DD")
     pc.add_argument("--dates", help="comma-separated run dates already counted")
+
+    qp = top.add_parser("quotes", help="fetch closes for the tracker")
+    qp.add_argument("--workspace", help=WS_HELP)
+    qs = qp.add_subparsers(dest="cmd", required=True)
+    qf = qs.add_parser("fetch", help="last regular-session daily close for every symbol the tracker needs")
+    qf.add_argument("--date", help="session date YYYY-MM-DD (default: the latest completed session)")
+
+    ep = top.add_parser("edgar", help="SEC EDGAR fundamentals and filings")
+    ep.add_argument("--workspace", help=WS_HELP)
+    ep.add_argument("--refresh", action="store_true", help="ignore the response cache")
+    es = ep.add_subparsers(dest="cmd", required=True)
+    ef = es.add_parser("fundamentals", help="annual series: revenue, margins, EPS, FCF, ROIC")
+    ef.add_argument("symbol")
+    ef.add_argument("--years", type=int, default=15)
+    ef.add_argument("--json", action="store_true", help="print JSON instead of the table")
+    eg = es.add_parser("filings", help="recent material filings; exit 1 if anything was filed")
+    eg.add_argument("symbols", nargs="*", help="default: the workspace's levels and holdings symbols")
+    eg.add_argument("--days", type=int, default=90)
+    eg.add_argument("--date", help="window end YYYY-MM-DD (default today)")
+    eg.add_argument("--forms", nargs="+", help="only these forms (default: material forms)")
+    eg.add_argument("--all-forms", action="store_true", help="include Form 4, 144, 424B2 and the rest")
+    eg.add_argument("--json", action="store_true")
+
+    vp = top.add_parser("valuation", help="trailing P/E with the EPS known at each date")
+    vp.add_argument("--workspace", help=WS_HELP)
+    vp.add_argument("--refresh", action="store_true", help="ignore the EDGAR response cache")
+    vs = vp.add_subparsers(dest="cmd", required=True)
+    va = vs.add_parser("pe-at", help="P/E as of past date(s)")
+    va.add_argument("symbol")
+    va.add_argument("--date", action="append", required=True, help="YYYY-MM-DD (repeatable)")
+    va.add_argument("--json", action="store_true")
+    vh = vs.add_parser("history", help="current P/E and its percentile in the symbol's own history")
+    vh.add_argument("symbol")
+    vh.add_argument("--since", help="start the history here instead of at the first available TTM")
+    vh.add_argument("--json", action="store_true")
     return ap
+
+
+def _load(args):
+    root = Path(args.workspace).expanduser() if args.workspace else find_workspace(Path.cwd())
+    return load_config(root)
+
+
+def _evidence(cfg):
+    from .evidence import EvidenceLog, evidence_path
+    return EvidenceLog(evidence_path(cfg.state_dir))
+
+
+def run_quotes(args) -> int:
+    from .data import quotes as Q
+    from .data.prices import get_provider
+    cfg = _load(args)
+    levels = Workspace(cfg).load_levels()
+    log = _evidence(cfg)
+    try:
+        res = Q.fetch_quotes(cfg, levels, get_provider(cfg.price_provider), log,
+                             date=T.parse_date(args.date) if args.date else None)
+        path = Q.write_quotes_file(cfg.state_dir, res)
+    finally:
+        log.flush()
+    sys.stdout.write(Q.render_quotes(res, path, cfg.root))
+    return 1 if res["failures"] else 0
+
+
+def _splits_or_note(symbol: str, cfg):
+    from .data.prices import ProviderError, ProviderUnavailable, get_provider
+    try:
+        return get_provider(cfg.price_provider).splits(symbol), None
+    except (ProviderError, ProviderUnavailable) as e:
+        return None, f"per-share values and share counts are as filed, not split-adjusted ({e})"
+
+
+def run_edgar(args) -> int:
+    from .data import filings as F
+    from .data import fundamentals as FU
+    from .data.edgar import FOREIGN_MSG, NOT_MAPPED_MSG, EdgarClient, EdgarError, is_foreign_filer
+    cfg = _load(args)
+    client = EdgarClient.from_config(cfg, refresh=args.refresh)
+    log = _evidence(cfg)
+    try:
+        if args.cmd == "filings":
+            syms = args.symbols or F.workspace_symbols(cfg, Workspace(cfg).load_levels())
+            if not syms:
+                raise ConfigError("no symbols: pass some, or add names to the levels file")
+            forms = set(args.forms) if args.forms else (None if args.all_forms else F.MATERIAL)
+            res = F.recent_filings(client, syms, args.days, forms, T.parse_date(args.date), log)
+            sys.stdout.write(json.dumps(res, indent=1) + "\n" if args.json else F.render(res, args.days))
+            return F.exit_code(res)
+        sym = args.symbol.upper()
+        try:
+            cik = client.cik(sym)
+            if not cik:
+                print(NOT_MAPPED_MSG.format(sym=sym), file=sys.stderr)
+                return 1
+            cf = client.companyfacts(cik)
+            if not cf.get("facts", {}).get("us-gaap"):
+                _, filings = client.submissions(cik)
+                msg = FOREIGN_MSG.format(sym=sym) if is_foreign_filer(filings) else f"{sym}: no us-gaap facts in EDGAR"
+                print(msg, file=sys.stderr)
+                return 1
+        except EdgarError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        splits, note = _splits_or_note(sym, cfg)
+        rows, used, facts = FU.build_series(cf, max_years=args.years, splits=splits)
+        if not rows:
+            print(f"{sym}: no annual 10-K data extracted", file=sys.stderr)
+            return 1
+        url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+        FU.record_evidence(log, sym, url, rows, facts)
+        if splits:
+            applied = [s for s in splits if s.date.year >= rows[0]["year"] - 1]
+            note = ("per-share values and share counts put in today's share units using split events: "
+                    + ", ".join(f"{s.date} {s.ratio:g}:1" for s in applied)) if applied else None
+        if args.json:
+            print(json.dumps({"symbol": sym, "cik": cik, "entity": cf.get("entityName"), "rows": rows,
+                              "tags_used": used, "split_note": note}, indent=1))
+        else:
+            sys.stdout.write(FU.render(sym, cf.get("entityName", sym), cik, rows, used, note))
+        return 0
+    finally:
+        log.flush()
+
+
+def run_valuation(args) -> int:
+    from .data import valuation as V
+    from .data.edgar import EdgarClient, EdgarError
+    from .data.prices import ProviderError, get_provider
+    cfg = _load(args)
+    client = EdgarClient.from_config(cfg, refresh=args.refresh)
+    provider = get_provider(cfg.price_provider)
+    log = _evidence(cfg)
+    try:
+        try:
+            inp = V.load_inputs(client, provider, args.symbol, log)
+            if args.cmd == "pe-at":
+                res = V.pe_at(inp, provider, [T.parse_date(d) for d in args.date], log)
+                sys.stdout.write(json.dumps(res, indent=1, default=str) + "\n" if args.json
+                                 else V.render_pe_at(inp, provider, res))
+                return 1 if any(r.get("error") for r in res) else 0
+            h = V.history(inp, provider, log, start=T.parse_date(args.since) if args.since else None)
+            sys.stdout.write(json.dumps(h, indent=1, default=str) + "\n" if args.json else V.render_history(h, provider))
+            return 1 if h.get("error") else 0
+        except V.Unsupported as e:
+            print(f"{e}\ncoverage: {V.COVERAGE_NOTE}", file=sys.stderr)
+            return 1
+        except (EdgarError, ProviderError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+    finally:
+        log.flush()
 
 
 def run_tracker(args) -> int:
@@ -101,7 +275,9 @@ def run_tracker(args) -> int:
         return 0
 
     quotes = T.load_quotes(args.quotes, args.quote)
-    home, fx = T.kv_list(args.home), T.kv_list(args.fx)
+    home, fx = _quote_extras(args.quotes)
+    home.update(T.kv_list(args.home))  # command-line values win over the quotes files
+    fx.update(T.kv_list(args.fx))
     today = T.parse_date(args.date)
     state = ws.load_state()
     positions, pos_warnings = _positions(args.positions, cfg, quotes)
@@ -128,8 +304,9 @@ def run_tracker(args) -> int:
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+    run = {"tracker": run_tracker, "quotes": run_quotes, "edgar": run_edgar, "valuation": run_valuation}[args.group]
     try:
-        return run_tracker(args)
+        return run(args)
     except ConfigError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

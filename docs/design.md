@@ -45,6 +45,17 @@ The user's workspace is a separate folder. Nothing personal lives in this repo.
 
 Review passes each return a finding: stance, confidence, evidence ids, risks, what would change the view. Only findings return to the main agent. On a harness without subagents the passes run in sequence.
 
+## Visuals
+
+Charts are drawn by the CLI from the daily snapshot, never by the model, so a chart cannot disagree with the tracker. The model writes only the read.
+
+- **Trip ladder:** one row per name, price placed against fair value and each trip tier. Replaces the distance table as the first thing seen.
+- **Allocation strip:** core, active and cash for each portfolio, with each active name against its ceiling.
+- **Valuation strip:** current P/E against the name's own history, as a percentile marker.
+- **Since last brief:** small price lines with the nearest trip level drawn in.
+
+Output is SVG files embedded in the markdown brief (renders in Obsidian and on GitHub) and one self-contained HTML page of the same charts for browsers and artifact-capable surfaces. Tables stay below the rule as the working record.
+
 ## Memory
 
 - **Working:** `AGENTS.md` is a routing table. A task loads only the files it names.

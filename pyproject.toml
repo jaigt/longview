@@ -8,6 +8,11 @@ dependencies = ["PyYAML>=6"]
 [project.scripts]
 longview = "longview.cli:main"
 
+[project.optional-dependencies]
+yfinance = [
+    "yfinance>=1.8.0",
+]
+
 [dependency-groups]
 dev = ["pytest>=8"]
 

@@ -26,6 +26,9 @@ Schema (paths are relative to the workspace root)::
         add_size: 5000              # optional: enables the "adds available" line and add math
         cash_floor: 5000            # optional, needs add_size: warn when cash after an add falls below it
         name_cap: 20000             # optional, needs add_size: warn when an add would exceed it in one name
+    data:                           # optional; used by `quotes`, `edgar` and `valuation`
+      price_provider: yfinance      # default yfinance (needs the `yfinance` extra)
+      sec_contact: "Name email@example.com"  # SEC fair-access User-Agent; LONGVIEW_SEC_CONTACT overrides it
 
 The sleeve's total is its non-cash positions plus its cash; weights and headroom are against that total.
 """
@@ -77,6 +80,9 @@ class Config:
     aliases: Dict[str, str]
     buckets: Dict[str, Bucket]
     sleeves: Dict[str, Sleeve]
+    state_dir: Optional[Path] = None
+    price_provider: str = "yfinance"
+    sec_contact: Optional[str] = None
 
 
 def find_workspace(start: Path) -> Path:
@@ -141,8 +147,12 @@ def load_config(root: Path) -> Config:
     levels = p("levels", "levels.yaml")
     alerts = p("alerts_log", "alerts-log.md")
     assert state_dir is not None and levels is not None and alerts is not None
+    data = raw.get("data") or {}
+    contact = data.get("sec_contact")
     return Config(root=root, levels_path=levels, prose_path=p("prose", None),
                   state_path=state_dir / STATE_FILE, alerts_log=alerts,
                   holdings_path=p("holdings", "holdings.yaml"),
                   aliases={str(k): str(v) for k, v in (raw.get("aliases") or {}).items()},
-                  buckets=buckets, sleeves=sleeves)
+                  buckets=buckets, sleeves=sleeves, state_dir=state_dir,
+                  price_provider=str(data.get("price_provider") or "yfinance"),
+                  sec_contact=str(contact).strip() if contact else None)

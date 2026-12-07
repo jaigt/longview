@@ -114,3 +114,109 @@ def run(ws, capsys):
         code = main(["tracker", "--workspace", str(ws), *args])
         return code, capsys.readouterr().out
     return _run
+
+
+# ---------------------------------------------------------------- data layer helpers
+import datetime as dt
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def load_fixture(name: str):
+    return json.loads((FIXTURES / name).read_text())
+
+
+class FakeProvider:
+    """In-memory PriceProvider: {symbol: [(date, close, complete)]}, {symbol: [(date, ratio)]}."""
+    name = "fake"
+
+    def __init__(self, bars=None, splits=None, errors=None):
+        from longview.data.prices import Bar, Split
+        self.bars = {s: [Bar(dt.date.fromisoformat(d), c, comp) for d, c, comp in v] for s, v in (bars or {}).items()}
+        self._splits = {s: [Split(dt.date.fromisoformat(d), r) for d, r in v] for s, v in (splits or {}).items()}
+        self.errors = errors or {}
+        self.calls = []
+
+    @classmethod
+    def from_fixture(cls, name="prices_aapl.json"):
+        data = load_fixture(name)
+        return cls(bars={s: [(d, c, True) for d, c in sorted(v["bars"].items())] for s, v in data.items() if s[0] != "_"},
+                   splits={s: v["splits"] for s, v in data.items() if s[0] != "_"})
+
+    def daily_bars(self, symbol, start, end):
+        from longview.data.prices import ProviderError
+        self.calls.append((symbol, start, end))
+        if symbol in self.errors:
+            raise ProviderError(f"{symbol}: {self.errors[symbol]}")
+        out = [b for b in self.bars.get(symbol, []) if start <= b.date <= end]
+        if not out:
+            raise ProviderError(f"{symbol}: no daily bars for {start}..{end}")
+        return out
+
+    def splits(self, symbol):
+        return list(self._splits.get(symbol, []))
+
+    def fx_symbol(self, pair):
+        return f"{pair}=X"
+
+    def request(self, symbol, start=None, end=None):
+        return {"provider": self.name, "symbol": symbol, "start": str(start), "end": str(end)}
+
+
+class EdgarRouter:
+    """Stands in for longview.data.edgar.http_get_json: URL -> fixture JSON, else 404."""
+
+    def __init__(self):
+        from longview.data import edgar
+        self.routes = {
+            edgar.TICKERS_URL: load_fixture("company_tickers.json"),
+            "https://data.sec.gov/submissions/CIK0000320193.json": load_fixture("submissions_aapl.json"),
+            "https://data.sec.gov/submissions/CIK0000320193-submissions-001.json": load_fixture("submissions_aapl_001.json"),
+            "https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193.json": load_fixture("companyfacts_aapl.json"),
+        }
+        for tag in ("EarningsPerShareDiluted", "NetIncomeLoss", "WeightedAverageNumberOfDilutedSharesOutstanding"):
+            self.routes[edgar.CONCEPT_URL.format(cik="0000320193", tag=tag)] = load_fixture(f"concept_aapl_{tag}.json")
+        self.errors = {}
+        self.requests = []
+
+    def __call__(self, url, headers):
+        from longview.data.edgar import EdgarError, NotFound
+        self.requests.append((url, dict(headers)))
+        if url in self.errors:
+            raise EdgarError(self.errors[url])
+        if url in self.routes:
+            return json.loads(json.dumps(self.routes[url]))
+        raise NotFound(url)
+
+
+@pytest.fixture
+def data_ws(ws, monkeypatch):
+    """The tracker workspace plus an SEC contact, a fake price provider and the EDGAR fixture router."""
+    cfg = yaml.safe_load((ws / "longview.yaml").read_text())
+    cfg["data"] = {"price_provider": "fake", "sec_contact": "longview-tests contact@example.invalid"}
+    (ws / "longview.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False))
+    monkeypatch.delenv("LONGVIEW_SEC_CONTACT", raising=False)
+    from longview.data import edgar, prices
+    router = EdgarRouter()
+    monkeypatch.setattr(edgar, "http_get_json", router)
+    monkeypatch.setattr(edgar, "MIN_INTERVAL", 0)
+    provider = FakeProvider.from_fixture()
+    monkeypatch.setitem(prices.PROVIDERS, "fake", lambda: provider)
+    return ws, provider, router
+
+
+@pytest.fixture
+def cli(data_ws, capsys):
+    from longview.cli import main
+    ws = data_ws[0]
+
+    def _run(*args):
+        code = main([args[0], "--workspace", str(ws), *args[1:]])
+        cap = capsys.readouterr()
+        return code, cap.out, cap.err
+    return _run
+
+
+def evidence(ws: Path):
+    p = ws / "state" / "evidence.jsonl"
+    return [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
