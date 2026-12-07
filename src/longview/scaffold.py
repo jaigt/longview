@@ -43,17 +43,26 @@ def plan(preset: str) -> Dict[str, Path]:
     for src in sorted(tmpl.rglob("*")):
         if src.is_file() and not (set(src.relative_to(tmpl).parts) & SKIP_NAMES):
             out[src.relative_to(tmpl).as_posix()] = src
-    own = Path(preset).expanduser()
-    pdir = own if (own / "preset.yaml").is_file() else resource_dir("presets") / preset  # a folder, or a bundled name
+    # A bare name is a bundled preset; a folder must be written as a path (contain a separator or start
+    # with "." or "~"), so a folder in the current directory can never shadow a bundled name.
+    looks_like_path = any(sep in preset for sep in ("/", "\\")) or preset.startswith((".", "~"))
+    pdir = Path(preset).expanduser() if looks_like_path else resource_dir("presets") / preset
     manifest = pdir / "preset.yaml"
-    if not manifest.exists():
-        raise ConfigError(f"unknown preset '{preset}' (available: {', '.join(available_presets())}, or a folder "
-                          "holding a preset.yaml)")
+    if not manifest.is_file():
+        raise ConfigError(f"unknown preset '{preset}' (available: {', '.join(available_presets())}, or a path to a "
+                          "folder holding a preset.yaml, written with a slash such as ./my-preset)")
+    proot = pdir.resolve()
     files = (yaml.safe_load(manifest.read_text()) or {}).get("files") or {}
+    if not isinstance(files, dict):
+        raise ConfigError(f"preset {preset}: `files` in preset.yaml must be a mapping of source to destination")
     for src, dest in files.items():
-        if not (pdir / src).is_file():
-            raise ConfigError(f"preset {preset}: {src} is listed in preset.yaml but missing")
-        out[str(dest)] = pdir / src
+        src_path = (pdir / str(src)).resolve()
+        if not src_path.is_relative_to(proot) or not src_path.is_file():
+            raise ConfigError(f"preset {preset}: {src} must be a file inside the preset folder")
+        rel = Path(str(dest))
+        if rel.is_absolute() or ".." in rel.parts or not rel.parts:
+            raise ConfigError(f"preset {preset}: destination {dest} must be a relative path inside the workspace")
+        out[rel.as_posix()] = src_path
     if CONFIG_NAME not in out:
         raise ConfigError(f"preset {preset}: no file maps to {CONFIG_NAME}")
     return out
@@ -68,7 +77,9 @@ def init_workspace(target: Path, preset: str = "quality-mos") -> List[str]:
     if clashes:
         raise ConfigError(f"{target} already has files init would write: {', '.join(clashes)}; refusing to overwrite")
     for rel, src in files.items():
-        dest = target / rel
+        dest = (target / rel).resolve()
+        if not dest.is_relative_to(target):
+            raise ConfigError(f"refusing to write outside the workspace: {rel}")
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dest)
     cfg = load_config(target)

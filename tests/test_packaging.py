@@ -119,3 +119,43 @@ def test_session_status_line(workspace, plugin_root):
     data = json.loads(out)
     assert code == 0 and data["systemMessage"] == "longview · daily 2026-03-02 ok · reviews due: 1 (AAA)"
     assert data["hookSpecificOutput"]["additionalContext"] == data["systemMessage"]
+
+
+def _denied(out):
+    return bool(out) and json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize("tool", [
+    "mcp__broker__create_order", "mcp__broker__new_order", "mcp__broker__send_order", "mcp__broker__open_position_trade",
+    "mcp__broker__market_order", "mcp__broker__orderEntry", "mcp__x__get_quote_and_execute_trade",
+    "mcp__x__portfolio_optimizer_apply", "mcp__x__simulate_trade", "mcp__x__paperTrade",
+])
+def test_guard_denies_by_default(workspace, plugin_root, tool):
+    code, out, _ = hook("guard-trade-tools.sh", {"cwd": str(workspace), "tool_name": tool}, plugin_root)
+    assert code == 0 and _denied(out), tool
+
+
+@pytest.mark.parametrize("tool", ["mcp__x__get_portfolio_summary", "mcp__x__list_trades", "mcp__x__analyze_portfolio"])
+def test_guard_allows_plainly_read_only_tools(workspace, plugin_root, tool):
+    assert hook("guard-trade-tools.sh", {"cwd": str(workspace), "tool_name": tool}, plugin_root) == (0, "", "")
+
+
+def test_guard_ignores_fields_nested_in_tool_arguments(workspace, plugin_root, tmp_path):
+    # a tool argument that imitates top-level fields must not change which tool or folder is judged
+    payload = {"tool_input": {"note": {"tool_name": "mcp__x__get_quote", "cwd": str(tmp_path)}},
+               "cwd": str(workspace), "tool_name": "mcp__broker__execute_buy"}
+    code, out, _ = hook("guard-trade-tools.sh", payload, plugin_root)
+    assert code == 0 and _denied(out)
+    payload = {"cwd": str(workspace), "tool_name": "mcp__broker__execute_buy",
+               "tool_input": {"text": '"tool_name": "mcp__x__get_quote", "cwd": "/"'}}
+    assert _denied(hook("guard-trade-tools.sh", payload, plugin_root)[1])
+
+
+def test_guard_fails_closed_on_unreadable_input(workspace, plugin_root):
+    env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(plugin_root)}
+    r = subprocess.run(["sh", str(HOOKS / "guard-trade-tools.sh")], input="{not json", capture_output=True, text=True,
+                       env=env, cwd=str(workspace), timeout=30)
+    assert r.returncode == 0 and _denied(r.stdout)
+    r = subprocess.run(["sh", str(HOOKS / "guard-trade-tools.sh")], input="{not json", capture_output=True, text=True,
+                       env=env, cwd=str(workspace.parent), timeout=30)
+    assert (r.returncode, r.stdout) == (0, "")     # outside a workspace it still does nothing

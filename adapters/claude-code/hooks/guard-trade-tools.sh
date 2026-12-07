@@ -1,22 +1,29 @@
 #!/bin/sh
 # PreToolUse on MCP tools whose names mention buying, selling, orders, trades, rebalancing or
 # portfolios (the matcher in hooks.json pre-filters, so other tools never start this script). Inside
-# a longview workspace, a tool that places or simulates a trade is denied; read-only tools such as
-# get_portfolio pass. Outside a workspace it exits at once.
+# a longview workspace such a tool is denied unless its name is plainly read-only: it starts with a
+# read-only verb and contains no action word. Unknown is denied: if the hook input cannot be parsed,
+# the working directory decides, and a tool whose name cannot be read is refused inside a workspace.
+# Outside a workspace it exits at once.
 . "$(dirname -- "$0")/common.sh"
 input=$(cat)
-tool=$(json_str tool_name)
-[ -n "$tool" ] || exit 0
-cwd=$(json_str cwd)
-find_ws "${cwd:-$PWD}" >/dev/null || exit 0
+tool=$(json_get tool_name); parsed=$?
+cwd=$(json_get cwd)
+find_ws "${cwd:-$PWD}" >/dev/null || find_ws "$PWD" >/dev/null || exit 0
 
-name=$(printf '%s' "${tool##*__}" | tr 'A-Z' 'a-z')
-case "$name" in
-  get_*|list_*|read_*|search_*|describe_*|show_*|fetch_*|query_*) exit 0 ;;
-esac
-if printf '%s' "$name" | grep -Eq \
-  '(execute|place|submit|cancel|modify|replace|amend|close)_?(buy|sell|order|trade|position)|(^|_)(buy|sell|trade)(_|s?$)|rebalanc|(create|delete|update|reset|fund)_?portfolio|paper_?trad'; then
-  reason="longview is research only: $tool places or simulates trades, and longview workspaces refuse trade tools. Describe the trade to the person instead; they place any order themselves."
-  printf '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "%s"}}\n' "$(json_escape "$reason")"
+deny() {
+  printf '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "%s"}}\n' "$(json_escape "$1")"
+  exit 0
+}
+
+if [ "$parsed" -ne 0 ] || [ -z "$tool" ]; then
+  deny "longview is research only, and this tool call could not be identified, so it is refused inside a longview workspace."
 fi
-exit 0
+
+name=$(printf '%s' "${tool##*__}" | sed 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' | tr 'A-Z-' 'a-z_')
+readonly_prefix='^(get|list|read|search|describe|show|fetch|query|lookup|find|view|analyze|analyse|calculate|compare|scan|check|summarize|summarise|estimate|score|screen)_'
+action='(execute|place|submit|send|create|new|open|close|cancel|modify|replace|amend|update|delete|reset|fund|run|do|make|set|add|remove|simulate|paper)_|(^|_)(buy|sell|short|cover|trade|rebalanc[a-z]*|order)(_|$)|paper_?trad'
+if printf '%s' "$name" | grep -Eq "$readonly_prefix" && ! printf '%s' "$name" | grep -Eq "$action"; then
+  exit 0
+fi
+deny "longview is research only: $tool looks like it places, changes or simulates trades or portfolios, and longview workspaces refuse such tools. Describe the trade to the person instead; they place any order themselves."

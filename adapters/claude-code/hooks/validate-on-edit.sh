@@ -4,11 +4,11 @@
 # workspace it exits at once.
 . "$(dirname -- "$0")/common.sh"
 input=$(cat)
-file=$(json_str file_path)
+file=$(json_get tool_input.file_path)
 [ -n "$file" ] || exit 0
 case "$file" in
   /*) ;;
-  *) file="$(json_str cwd)/$file" ;;
+  *) file="$(json_get cwd)/$file" ;;
 esac
 root=$(find_ws "${file%/*}") || exit 0
 

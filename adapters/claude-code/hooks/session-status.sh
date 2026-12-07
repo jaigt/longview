@@ -4,7 +4,7 @@
 # Claude's context. Outside a workspace it exits at once.
 . "$(dirname -- "$0")/common.sh"
 input=$(cat)
-cwd=$(json_str cwd)
+cwd=$(json_get cwd)
 root=$(find_ws "${cwd:-$PWD}") || exit 0
 
 line=$("$(longview_bin)" status --workspace "$root" 2>&1 | tail -n 1)

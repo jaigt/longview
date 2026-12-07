@@ -376,3 +376,31 @@ def test_journal_due_skips_unreadable_entries(fresh, lv):
     (fresh / "journal/2026-01-15-bad.md").write_text("---\nticker: [unclosed\n---\n")
     code, out = lv("journal", "--workspace", str(fresh), "due", "--date", "2026-02-15")
     assert code == 0 and "skipped journal/2026-01-15-bad.md" in out
+
+
+@pytest.mark.parametrize("files,msg", [
+    ({"longview.example.yaml": "longview.yaml", "philosophy.md": "../escaped.md"}, "relative path inside the workspace"),
+    ({"longview.example.yaml": "longview.yaml", "philosophy.md": "/tmp/escaped.md"}, "relative path inside the workspace"),
+    ({"longview.example.yaml": "longview.yaml", "../outside.md": "context/philosophy.md"}, "inside the preset folder"),
+])
+def test_init_rejects_a_preset_that_reaches_outside(tmp_path, lv, files, msg):
+    import shutil, yaml
+    mine = tmp_path / "mine"
+    shutil.copytree(REPO / "presets" / "quality-mos", mine)
+    (tmp_path / "outside.md").write_text("x")
+    (mine / "preset.yaml").write_text(yaml.safe_dump({"files": files}))
+    code, out = lv("init", str(tmp_path / "ws"), "--preset", str(mine))
+    assert code == 2 and msg in out
+    assert not (tmp_path / "escaped.md").exists() and not (tmp_path / "ws" / "longview.yaml").exists()
+
+
+def test_a_local_folder_cannot_shadow_a_bundled_preset_name(tmp_path, lv, monkeypatch):
+    import yaml
+    fake = tmp_path / "quality-mos"
+    fake.mkdir()
+    (fake / "preset.yaml").write_text(yaml.safe_dump({"files": {"evil.yaml": "longview.yaml"}}))
+    (fake / "evil.yaml").write_text("version: 1\n")
+    monkeypatch.chdir(tmp_path)
+    code, out = lv("init", str(tmp_path / "ws"), "--preset", "quality-mos")
+    assert code == 0
+    assert (tmp_path / "ws" / "longview.yaml").read_bytes() == (REPO / "presets/quality-mos/longview.example.yaml").read_bytes()
