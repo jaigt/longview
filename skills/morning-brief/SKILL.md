@@ -52,8 +52,8 @@ Calls come only from a tier tripped at `trip 1/3` or `2/3`, an item awaiting the
 under confirm-first, a bench name crossing its level, or a worked queue item whose result needs a
 decision. If there are none, the single line **No calls today.**
 
-**What moved**: whether the backdrop changed or persisted, from the Market line, in four sentences
-at most. Then only the names the tracker flags tripped, near or moved: why, and the read (more
+**What moved**: whether the backdrop changed or persisted, in one or two sentences. The Market line
+and the charts sit directly above the read, so interpret them and do not repeat their figures. Then only the names the tracker flags tripped, near or moved: why, and the read (more
 interesting on price, or the thesis is being challenged). Work the on-trip checklist for a tripped
 name here. Close with the tracker's Quiet line.
 
