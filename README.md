@@ -22,8 +22,7 @@ brief whose read cites a number that is not in the evidence log, or that runs ov
 ## Install
 
 Every surface needs [uv](https://docs.astral.sh/uv/getting-started/installation/), which also fetches
-a suitable Python (3.11 or newer) if you lack one. The repository is private for now, so the commands
-below use your existing GitHub credentials (`gh auth login` or an SSH key).
+a suitable Python (3.11 or newer) if you lack one.
 
 ### Claude Code
 
