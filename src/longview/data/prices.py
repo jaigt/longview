@@ -146,6 +146,14 @@ class YFinanceProvider(PriceProvider):
 
     def splits(self, symbol):
         yf = self._yf()
+        if symbol not in self._resolved and self._SHARE_CLASS.match(symbol):
+            # Yahoo answers an unknown symbol with an empty split list, not an error, so the spelling
+            # has to be settled by a price request first.
+            today = self._now().date()
+            try:
+                self.daily_bars(symbol, today - dt.timedelta(days=10), today)
+            except ProviderError:
+                pass
         try:
             s = yf.Ticker(self._resolved.get(symbol, symbol)).splits
         except Exception as e:

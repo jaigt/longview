@@ -228,12 +228,12 @@ def run_edgar(args) -> int:
                 print(NOT_MAPPED_MSG.format(sym=sym), file=sys.stderr)
                 return 1
             cf = client.companyfacts(cik)
-            if not cf.get("facts", {}).get("us-gaap"):
+            pred = client.predecessor(sym)
+            if not pred and not cf.get("facts", {}).get("us-gaap"):
                 _, filings = client.submissions(cik)
                 msg = FOREIGN_MSG.format(sym=sym) if is_foreign_filer(filings) else f"{sym}: no us-gaap facts in EDGAR"
                 print(msg, file=sys.stderr)
                 return 1
-            pred = client.predecessor(sym)
             if pred:
                 cf = FU.merge_facts(cf, client.companyfacts(pred), COMPANYFACTS_URL.format(cik=pred))
             splits, note = _splits_or_note(sym, cfg)

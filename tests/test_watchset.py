@@ -225,7 +225,7 @@ def test_bad_input_writes_nothing(fresh, lv, args, text):
     assert files(fresh) == before
 
 
-def test_a_failed_second_write_restores_the_first(fresh, lv):
+def test_a_read_only_prose_file_writes_nothing(fresh, lv):
     if os.geteuid() == 0:
         pytest.skip("root ignores file modes")
     before = files(fresh)
@@ -235,8 +235,25 @@ def test_a_failed_second_write_restores_the_first(fresh, lv):
         code, out = set_name(lv, fresh, *ARM)
     finally:
         prose.chmod(0o644)
+    assert code == 2 and "context/watch-config.md is not writable; nothing changed" in out
+    assert files(fresh) == before
+
+
+def test_a_failed_replace_of_the_prose_file_restores_levels(fresh, lv, monkeypatch):
+    from longview import watchset
+    before = files(fresh)
+    real = os.replace
+
+    def replace(src, dst):
+        if str(dst).endswith("watch-config.md"):
+            raise OSError(28, "No space left on device")
+        real(src, dst)
+
+    monkeypatch.setattr(watchset.os, "replace", replace)
+    code, out = set_name(lv, fresh, *ARM)
     assert code == 2 and "context/levels.yaml restored" in out
     assert files(fresh) == before
+    assert not list((fresh / "context").glob(".*.tmp"))
 
 
 def test_alias_freeform_prose_and_other_names_untouched(ws, lv):

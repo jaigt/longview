@@ -12,7 +12,9 @@ import argparse
 import dataclasses
 import datetime as dt
 import math
+import os
 import re
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -379,6 +381,15 @@ def _rel(cfg: Config, p: Path) -> str:
         return str(p)
 
 
+def _stage(path: Path, text: str) -> Path:
+    """The new text in a sibling temp file, ready for an atomic os.replace: a crash or a full disk
+    mid-write must not leave a truncated levels or prose file."""
+    tmp_file = path.with_name(f".{path.name}.tmp")
+    tmp_file.write_text(text)
+    shutil.copymode(path, tmp_file)
+    return tmp_file
+
+
 def run_set(cfg: Config, a) -> int:
     sym = a.symbol.upper().replace("/", ".")
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9.\-]*", sym):
@@ -436,12 +447,25 @@ def run_set(cfg: Config, a) -> int:
             for p in new:
                 print(f"- {p}")
             return 1
-        lpath.write_text(new_levels)
+        for p in (lpath, ppath):
+            if p is not None and not os.access(p, os.W_OK):
+                raise ConfigError(f"{_rel(cfg, p)} is not writable; nothing changed")
+        staged_files = []
+        try:
+            for p, text in ((lpath, new_levels), (ppath, new_prose)):
+                if p is not None:
+                    staged_files.append((_stage(p, text), p))
+        except OSError as e:
+            for tmp_file, _ in staged_files:
+                tmp_file.unlink(missing_ok=True)
+            raise ConfigError(f"could not write next to {_rel(cfg, lpath)} ({e}); nothing changed")
+        os.replace(*staged_files[0])
         if ppath is not None:
             try:
-                ppath.write_text(new_prose)
+                os.replace(*staged_files[1])
             except OSError as e:
-                lpath.write_text(levels_text)
+                staged_files[1][0].unlink(missing_ok=True)
+                os.replace(_stage(lpath, levels_text), lpath)
                 raise ConfigError(f"could not write {_rel(cfg, ppath)} ({e}); {_rel(cfg, lpath)} restored, nothing changed")
         verb = f"added as {status}" if cur is None else f"moved {was} → {status}" if was != status else f"updated ({status})"
         detail = f"fair {entry.get('fair_label') or '—'} · {_tiers_text(entry)}" if status == "active" else "no levels"
