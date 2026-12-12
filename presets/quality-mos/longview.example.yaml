@@ -52,6 +52,9 @@ data:
   # The backdrop `longview daily` records for the brief (closes and day moves, in the evidence log).
   # Absent: SPY, QQQ, IWM, ^VIX and ^TNX (the 10-year yield). {} turns it off.
   # market_context: {SPY: "S&P 500 (SPY)", ^TNX: "10-year Treasury yield"}
+  # When a company reorganizes under a new registrant, SEC gives it a new CIK and leaves the history
+  # under the old one. Name the old CIK (no leading zeros) and `edgar` and `valuation` read both.
+  # predecessor_cik: {SYM: 12345}
 # Word budgets that `longview validate --brief` enforces. The read is everything above the brief's
 # horizontal rule; a signal day is one with a trip, a worked queue item, a review close or a bench crossing.
 brief:

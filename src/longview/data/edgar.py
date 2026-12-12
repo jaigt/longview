@@ -4,6 +4,9 @@ SEC's fair-access policy requires a User-Agent naming the requester. It comes fr
 LONGVIEW_SEC_CONTACT, else `data.sec_contact` in longview.yaml; EDGAR commands stop with a clear
 error when neither is set. Requests are spaced to stay under SEC's 10-per-second limit, and JSON
 responses are cached under <state_dir>/cache/edgar (404s too, so a missing concept is asked once).
+
+The companyfacts and companyconcept APIs carry only facts reported without a dimension. What a filer
+reports per share class is read from the filing's own XBRL instance (`EdgarClient.instance`).
 """
 from __future__ import annotations
 
@@ -34,10 +37,12 @@ DAY = 86400
 TTL_TICKERS = 7 * DAY
 TTL_FACTS = DAY
 TTL_SUBMISSIONS = 15 * 60
+TTL_FILING = 365 * DAY   # a filed document never changes
 MIN_INTERVAL = 0.12   # seconds between requests: SEC allows 10 per second
 
 FOREIGN_FORMS = {"20-F", "20-F/A", "40-F", "40-F/A", "6-K"}
 DOMESTIC_PERIODIC = {"10-K", "10-Q", "10-K/A", "10-Q/A", "10-KT", "10-QT"}
+SUCCESSOR_FORMS = {"8-K12B", "8-K12G3"}
 
 
 class EdgarError(Exception):
@@ -57,8 +62,8 @@ def require_contact(cfg: Optional[Config]) -> str:
     return c
 
 
-def http_get_json(url: str, headers: Dict[str, str], timeout: float = 30) -> Any:
-    """The only function that touches the network. Tests replace it."""
+def http_get(url: str, headers: Dict[str, str], timeout: float = 60) -> bytes:
+    """The only function that touches the network. Tests replace it and http_get_json."""
     req = urllib.request.Request(url, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -74,7 +79,11 @@ def http_get_json(url: str, headers: Dict[str, str], timeout: float = 30) -> Any
         body = gzip.decompress(body)
     elif enc == "deflate":
         body = zlib.decompress(body)
-    return json.loads(body)
+    return body
+
+
+def http_get_json(url: str, headers: Dict[str, str], timeout: float = 30) -> Any:
+    return json.loads(http_get(url, headers, timeout))
 
 
 def _ts(s: str) -> Optional[dt.datetime]:
@@ -88,7 +97,8 @@ def _ts(s: str) -> Optional[dt.datetime]:
 
 class EdgarClient:
     def __init__(self, contact: str, cache_dir: Optional[Path] = None, refresh: bool = False,
-                 min_interval: Optional[float] = None, fetch: Optional[Callable[..., Any]] = None):
+                 min_interval: Optional[float] = None, fetch: Optional[Callable[..., Any]] = None,
+                 predecessors: Optional[Dict[str, str]] = None):
         self.headers = {"User-Agent": contact, "Accept-Encoding": "gzip, deflate"}
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self.refresh = refresh
@@ -96,14 +106,15 @@ class EdgarClient:
         self._fetch = fetch
         self._last = 0.0
         self._tickers: Optional[Dict[str, Tuple[str, str]]] = None
+        self.predecessors = predecessors or {}
 
     @classmethod
     def from_config(cls, cfg: Config, refresh: bool = False) -> "EdgarClient":
         cache = (cfg.state_dir / "cache" / "edgar") if cfg.state_dir else None
-        return cls(require_contact(cfg), cache, refresh=refresh)
+        return cls(require_contact(cfg), cache, refresh=refresh, predecessors=cfg.predecessor_cik)
 
     # ------------------------------------------------------------------ transport + cache
-    def get(self, url: str, ttl: int) -> Any:
+    def get(self, url: str, ttl: int, fetch: Optional[Callable[..., Any]] = None) -> Any:
         path = None
         if self.cache_dir is not None:
             path = self.cache_dir / (hashlib.sha1(url.encode()).hexdigest() + ".json")
@@ -116,7 +127,7 @@ class EdgarClient:
         if wait > 0:
             time.sleep(wait)
         self._last = time.monotonic()
-        fetch = self._fetch or http_get_json
+        fetch = fetch or self._fetch or http_get_json
         try:
             data = fetch(url, self.headers)
         except NotFound:
@@ -183,10 +194,34 @@ class EdgarClient:
         except NotFound:
             return None
 
+    def predecessor(self, symbol: str) -> Optional[str]:
+        """The CIK configured as holding `symbol`'s history from before a successor registrant took over."""
+        return self.predecessors.get(symbol.upper())
+
+    def instance(self, cik: str, filing: dict, extract: Callable[[bytes], Any]) -> Any:
+        """What `extract` returns for a filing's XBRL instance, or None when the filing has none under
+        the inline-XBRL name (filings before 2019–2021, depending on filer size, and most amendments)."""
+        doc = filing.get("primary_doc") or ""
+        if not doc.endswith(".htm"):
+            return None
+        url = doc_url(cik, filing["accession"], doc[:-4] + "_htm.xml")
+        try:
+            return self.get(url, TTL_FILING, fetch=lambda u, h: extract(http_get(u, h)))
+        except NotFound:
+            return None
+
 
 def is_foreign_filer(filings: List[dict]) -> bool:
     forms = {f["form"] for f in filings}
     return bool(forms & FOREIGN_FORMS) and not (forms & DOMESTIC_PERIODIC)
+
+
+def successor_filing(filings: List[dict]) -> Optional[dict]:
+    """The 8-K12B/8-K12G3 with which this registrant took over a predecessor's registration (a holding-
+    company reorganization, say), if it filed no periodic report of its own before it. EDGAR gives such
+    a registrant a new CIK and leaves the earlier filings under the old one, with no link between them."""
+    first = min((f["filed"] for f in filings if f["form"] in DOMESTIC_PERIODIC), default="9999")
+    return next((f for f in reversed(filings) if f["form"] in SUCCESSOR_FORMS and f["filed"] <= first), None)
 
 
 def doc_url(cik: str, accession: str, doc: str) -> str:
@@ -195,4 +230,10 @@ def doc_url(cik: str, accession: str, doc: str) -> str:
 
 FOREIGN_MSG = ("{sym} files with the SEC as a foreign private issuer (20-F/40-F/6-K): foreign filers are "
                "unsupported, since their reports carry no quarterly us-gaap facts in EDGAR's XBRL API.")
+PREDECESSOR_NOTE = "filings from before the successor registrant are read from predecessor CIK {pred} (data.predecessor_cik)"
+SUCCESSOR_MSG = ("SEC's ticker map points to {name} (CIK {cik}), a successor registrant since {date} "
+                 "(Form {form}). Its earlier history is filed under the predecessor's CIK, which SEC's data does "
+                 "not link to. Look the predecessor up in EDGAR's company search and add "
+                 "`predecessor_cik: {{{sym}: <its CIK, no leading zeros>}}` under `data:` in longview.yaml; both are "
+                 "then read together.")
 NOT_MAPPED_MSG = "{sym} is not in SEC's ticker map (foreign and OTC listings often are not)"

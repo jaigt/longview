@@ -164,7 +164,8 @@ class FakeProvider:
 
 
 class EdgarRouter:
-    """Stands in for longview.data.edgar.http_get_json: URL -> fixture JSON, else 404."""
+    """Stands in for longview.data.edgar.http_get_json: URL -> fixture JSON, else 404. `docs` does the
+    same for http_get (raw documents, such as a filing's XBRL instance)."""
 
     def __init__(self):
         from longview.data import edgar
@@ -176,6 +177,7 @@ class EdgarRouter:
         }
         for tag in ("EarningsPerShareDiluted", "NetIncomeLoss", "WeightedAverageNumberOfDilutedSharesOutstanding"):
             self.routes[edgar.CONCEPT_URL.format(cik="0000320193", tag=tag)] = load_fixture(f"concept_aapl_{tag}.json")
+        self.docs = {}
         self.errors = {}
         self.requests = []
 
@@ -186,6 +188,13 @@ class EdgarRouter:
             raise EdgarError(self.errors[url])
         if url in self.routes:
             return json.loads(json.dumps(self.routes[url]))
+        raise NotFound(url)
+
+    def raw(self, url, headers, timeout=None):
+        from longview.data.edgar import NotFound
+        self.requests.append((url, dict(headers)))
+        if url in self.docs:
+            return self.docs[url]
         raise NotFound(url)
 
 
@@ -199,6 +208,7 @@ def data_ws(ws, monkeypatch):
     from longview.data import edgar, prices
     router = EdgarRouter()
     monkeypatch.setattr(edgar, "http_get_json", router)
+    monkeypatch.setattr(edgar, "http_get", router.raw)
     monkeypatch.setattr(edgar, "MIN_INTERVAL", 0)
     provider = FakeProvider.from_fixture()
     monkeypatch.setitem(prices.PROVIDERS, "fake", lambda: provider)

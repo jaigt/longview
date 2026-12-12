@@ -206,7 +206,9 @@ def _splits_or_note(symbol: str, cfg):
 def run_edgar(args) -> int:
     from .data import filings as F
     from .data import fundamentals as FU
-    from .data.edgar import FOREIGN_MSG, NOT_MAPPED_MSG, EdgarClient, EdgarError, is_foreign_filer
+    from .data import classfacts
+    from .data.edgar import (COMPANYFACTS_URL, FOREIGN_MSG, NOT_MAPPED_MSG, PREDECESSOR_NOTE, SUCCESSOR_MSG,
+                             EdgarClient, EdgarError, is_foreign_filer, successor_filing)
     cfg = _load(args)
     client = EdgarClient.from_config(cfg, refresh=args.refresh)
     log = _evidence(cfg)
@@ -231,15 +233,32 @@ def run_edgar(args) -> int:
                 msg = FOREIGN_MSG.format(sym=sym) if is_foreign_filer(filings) else f"{sym}: no us-gaap facts in EDGAR"
                 print(msg, file=sys.stderr)
                 return 1
+            pred = client.predecessor(sym)
+            if pred:
+                cf = FU.merge_facts(cf, client.companyfacts(pred), COMPANYFACTS_URL.format(cik=pred))
+            splits, note = _splits_or_note(sym, cfg)
+            rows, used, facts = FU.build_series(cf, max_years=args.years, splits=splits)
+            notes = [PREDECESSOR_NOTE.format(pred=pred)] if pred else []
+            if not rows:
+                meta, filings = client.submissions(cik)
+                succ = None if pred else successor_filing(filings)
+                why = SUCCESSOR_MSG.format(sym=sym, name=meta.get("name", sym), cik=cik, date=succ["filed"],
+                                           form=succ["form"]) if succ else None
+                print(f"{sym}: no annual 10-K data extracted" + (f"\nnote: {why}" if why else ""), file=sys.stderr)
+                return 1
+            if rows[-1]["diluted_eps"] is None:
+                cls = classfacts.load(client, cik, sym, client.submissions(cik)[1], FU.ANNUAL_FORMS)
+                if cls and cls.eps:
+                    extra, class_note = FU.class_series(cf, sym, cls)
+                    notes.append(class_note)
+                    rows, used, facts = FU.build_series(cf, max_years=args.years, splits=splits, extra=extra)
+                else:
+                    notes.append(FU.OMITTED_NOTE.format(sym=sym))
+            eps_note = "\n".join(notes) or None
         except EdgarError as e:
             print(f"error: {e}", file=sys.stderr)
             return 1
-        splits, note = _splits_or_note(sym, cfg)
-        rows, used, facts = FU.build_series(cf, max_years=args.years, splits=splits)
-        if not rows:
-            print(f"{sym}: no annual 10-K data extracted", file=sys.stderr)
-            return 1
-        url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+        url = COMPANYFACTS_URL.format(cik=cik)
         FU.record_evidence(log, sym, url, rows, facts)
         if splits:
             applied = [s for s in splits if s.date.year >= rows[0]["year"] - 1]
@@ -247,9 +266,9 @@ def run_edgar(args) -> int:
                     + ", ".join(f"{s.date} {s.ratio:g}:1" for s in applied)) if applied else None
         if args.json:
             print(json.dumps({"symbol": sym, "cik": cik, "entity": cf.get("entityName"), "rows": rows,
-                              "tags_used": used, "split_note": note}, indent=1))
+                              "tags_used": used, "split_note": note, "eps_note": eps_note}, indent=1))
         else:
-            sys.stdout.write(FU.render(sym, cf.get("entityName", sym), cik, rows, used, note))
+            sys.stdout.write(FU.render(sym, cf.get("entityName", sym), cik, rows, used, note, eps_note))
         return 0
     finally:
         log.flush()

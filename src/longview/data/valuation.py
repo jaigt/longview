@@ -18,7 +18,12 @@ How the EPS is built (SEC XBRL companyconcept + submissions):
   earnings 8-K (Item 2.02) for the same period. Something accepted after 16:00 New York time counts
   from the next session's close.
 - TTM is the latest four contiguous known quarters. If one is missing the TTM is unavailable for
-  that date rather than built from older quarters. Zero or negative TTM EPS prints "n/m".
+  that date rather than built from older quarters, and so is a TTM whose newest quarter ended more
+  than STALE_DAYS before the date. Zero or negative TTM EPS prints "n/m".
+- A filer that reports EPS per share class has none in the API, which drops dimensioned facts. Its
+  EPS for the symbol's own class is read from each filing's XBRL instance (`classfacts`), 2019 on.
+- A successor registrant (new CIK, same ticker) is read together with the predecessor CIK named in
+  `data.predecessor_cik`; SEC's data does not link the two.
 
 Coverage: XBRL starts in 2009 (2011 for smaller filers), so a history starts around 2010. Foreign
 private issuers (20-F/40-F) file no quarterly us-gaap facts and are unsupported.
@@ -31,8 +36,9 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
-from .edgar import (CONCEPT_URL, DOMESTIC_PERIODIC, FOREIGN_MSG, NOT_MAPPED_MSG, EdgarClient,
-                    is_foreign_filer)
+from . import classfacts
+from .edgar import (CONCEPT_URL, DOMESTIC_PERIODIC, FOREIGN_MSG, NOT_MAPPED_MSG, PREDECESSOR_NOTE, SUCCESSOR_MSG,
+                    EdgarClient, is_foreign_filer, successor_filing)
 from .prices import PriceProvider, ProviderError, Split, split_factor
 
 ET = ZoneInfo("America/New_York")
@@ -40,9 +46,10 @@ UTC = dt.timezone.utc
 EPS_TAGS = ["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"]
 NI_TAGS = ["NetIncomeLossAvailableToCommonStockholdersDiluted", "NetIncomeLoss"]
 SHARES_TAG = "WeightedAverageNumberOfDilutedSharesOutstanding"
-Q_DAYS = (80, 100)
+Q_DAYS = (80, 120)       # 12 weeks to 17: a 52/53-week filer may put 16 or 17 weeks in one quarter (Costco's Q4)
 NINE_DAYS = (250, 290)
 FY_DAYS = (350, 380)
+STALE_DAYS = 225         # a 17-week quarter, the 90-day 10-K deadline and its 15-day extension
 EIGHT_K_WINDOW_DAYS = 100   # a first filing later than this after period end is a comparative, not the release
 COVERAGE_NOTE = ("EDGAR XBRL history starts in 2009 (2011 for smaller filers), so no P/E before then; "
                  "foreign filers (20-F/40-F) are unsupported")
@@ -61,6 +68,7 @@ class Fact:
     filed: dt.date
     accn: str
     form: str
+    url: str = ""
 
     @property
     def days(self) -> int:
@@ -95,19 +103,23 @@ class TTM:
 
 
 # ----------------------------------------------------------------------------- facts
-def parse_facts(concept: Optional[dict], tag: str) -> List[Fact]:
+def parse_facts(concept: Optional[dict], tag: str, url: str = "") -> List[Fact]:
     if not concept:
         return []
     units = concept.get("units", {})
     rows = next((units[u] for u in ("USD/shares", "USD", "shares") if u in units), None)
     if rows is None:
         rows = next(iter(units.values()), [])
+    return facts_from_rows(rows, tag, url)
+
+
+def facts_from_rows(rows: List[dict], tag: str, url: str = "") -> List[Fact]:
     out = []
     for x in rows:
         if x.get("form") not in DOMESTIC_PERIODIC or not x.get("start") or x.get("val") is None:
             continue
         out.append(Fact(tag, dt.date.fromisoformat(x["start"]), dt.date.fromisoformat(x["end"]), float(x["val"]),
-                        dt.date.fromisoformat(x["filed"]), x.get("accn", ""), x["form"]))
+                        dt.date.fromisoformat(x["filed"]), x.get("accn", ""), x["form"], x.get("url", url)))
     return out
 
 
@@ -155,7 +167,7 @@ def _in(days: int, rng: Tuple[int, int]) -> bool:
 
 
 def build_quarters(eps: List[Fact], ni_by_tag: List[List[Fact]], shares: List[Fact],
-                   splits: List[Split], timing: Timing) -> List[Quarter]:
+                   splits: List[Split], timing: Timing, what: str = "diluted EPS") -> List[Quarter]:
     eps_ff = first_filed(eps)
     ni_ffs = [first_filed(x) for x in ni_by_tag]
     sh_ff = first_filed(shares)
@@ -166,7 +178,7 @@ def build_quarters(eps: List[Fact], ni_by_tag: List[List[Fact]], shares: List[Fa
             continue
         fac = split_factor(splits, f.filed)
         t, via = _known(e, f, timing)
-        quarters[(s, e)] = Quarter(s, e, f.val / fac, t, via, "reported 3-month diluted EPS", [f], f.val, fac)
+        quarters[(s, e)] = Quarter(s, e, f.val / fac, t, via, f"reported 3-month {what}", [f], f.val, fac)
 
     fy_spans = {k for d in [eps_ff, sh_ff, *ni_ffs] for k, f in d.items() if _in(f.days, FY_DAYS)}
     for s, e in sorted(fy_spans):
@@ -240,7 +252,14 @@ def ttm_at(quarters: List[Quarter], t: dt.datetime) -> Tuple[Optional[TTM], str]
         chain.append(min(prev, key=lambda q: abs((q.end - want).days)))
     if not _in((chain[0].end - chain[-1].start).days, FY_DAYS):
         return None, "the latest four quarters do not span a year"
-    return TTM(sum(q.eps for q in chain), list(reversed(chain))), ""
+    return _fresh(TTM(sum(q.eps for q in chain), list(reversed(chain))), t)
+
+
+def _fresh(ttm: TTM, t: dt.datetime) -> Tuple[Optional[TTM], str]:
+    end = ttm.quarters[-1].end
+    if (t.astimezone(ET).date() - end).days > STALE_DAYS:
+        return None, f"the newest quarter with EPS in EDGAR ended {end}, and the ones since are missing"
+    return ttm, ""
 
 
 class TTMSeries:
@@ -254,7 +273,8 @@ class TTMSeries:
         i = bisect.bisect_left(self.events, t) - 1
         if i < 0:
             return None, "no quarter known yet"
-        return self.values[i]
+        ttm, why = self.values[i]
+        return _fresh(ttm, t) if ttm else (ttm, why)
 
     def first_available(self) -> Optional[dt.datetime]:
         for ev, (ttm, _) in zip(self.events, self.values):
@@ -274,6 +294,31 @@ class Inputs:
     series: TTMSeries
     urls: Dict[str, str]
     split_evidence: Dict[dt.date, str]
+    note: Optional[str] = None    # where the EPS came from when not the API, or why it stops
+
+
+CLASS_NOTE = ("EPS is {sym}'s share class ({member}), read from each filing's own XBRL because EDGAR's API "
+              "omits per-class facts; inline-XBRL filings only, so nothing filed before {since} is included")
+BASIC_NOTE = "; it is basic EPS, the only one this filer reports"
+OMITTED_NOTE = ("EDGAR's XBRL API has no diluted EPS for {sym} {after}, though 10-K/10-Qs were filed through "
+                "{filed}. The API carries only facts reported without a dimension, so EPS reported per share "
+                "class or tracking stock (the usual cause) is absent, and the latest filing's own XBRL ties no "
+                "per-class EPS to the ticker {sym} either: read EPS from the 10-K/10-Q itself")
+
+
+def _class_eps(client: EdgarClient, cik: str, sym: str, filings: List[dict], ni_api: List[List[Fact]]):
+    """(eps, ni_by_tag, shares, what, note) from the symbol's share class, or None."""
+    cls = classfacts.load(client, cik, sym, filings)
+    if cls is None or not cls.eps:
+        return None
+    candidates = [(rows, facts_from_rows(rows, cls.name(t)))
+                  for t in classfacts.NI_TAGS for rows in [cls.rows.get(cls.name(t), [])]]
+    candidates += [([{"start": f.start.isoformat(), "end": f.end.isoformat(), "accn": f.accn, "val": f.val}
+                     for f in x], x) for x in ni_api]
+    ni = [facts for rows, facts in candidates if rows and classfacts.reproduces(cls.eps, cls.shares, rows)]
+    note = CLASS_NOTE.format(sym=sym, member=cls.member, since=cls.since) + (BASIC_NOTE if cls.basic else "")
+    return (facts_from_rows(cls.eps, cls.name(cls.eps_tag)), ni, facts_from_rows(cls.shares, cls.name(cls.shares_tag)),
+            "basic EPS" if cls.basic else "diluted EPS", note)
 
 
 def load_inputs(client: EdgarClient, provider: PriceProvider, symbol: str, log) -> Inputs:
@@ -281,30 +326,45 @@ def load_inputs(client: EdgarClient, provider: PriceProvider, symbol: str, log) 
     cik = client.cik(sym)
     if not cik:
         raise Unsupported(NOT_MAPPED_MSG.format(sym=sym))
-    meta, filings = client.submissions(cik)
-    if is_foreign_filer(filings):
+    meta, own = client.submissions(cik)
+    if is_foreign_filer(own):
         raise Unsupported(FOREIGN_MSG.format(sym=sym))
+    pred = client.predecessor(sym)
+    filings = own + (client.submissions(pred)[1] if pred else [])
     urls: Dict[str, str] = {}
 
     def concept(tag: str) -> List[Fact]:
         urls[tag] = CONCEPT_URL.format(cik=cik, tag=tag)
-        return parse_facts(client.concept(cik, tag), tag)
+        return [f for c in filter(None, [cik, pred])
+                for f in parse_facts(client.concept(c, tag), tag, CONCEPT_URL.format(cik=c, tag=tag))]
 
     eps: List[Fact] = []
     for tag in EPS_TAGS:
         eps = concept(tag)
         if eps:
             break
-    if not eps:
-        raise Unsupported(f"{sym}: no diluted EPS facts from 10-K/10-Q filings in EDGAR")
     ni_by_tag = [concept(t) for t in NI_TAGS]
     shares = concept(SHARES_TAG)
+    what, notes = "diluted EPS", [PREDECESSOR_NOTE.format(pred=pred)] if pred else []
+    filed = max((f["filed"] for f in own if f["form"] in DOMESTIC_PERIODIC), default=None)
+    newest = max((f.end for f in eps), default=None)
+    # periodic reports keep coming but the API's EPS has stopped, or never started
+    if filed and (newest is None or (dt.date.fromisoformat(filed) - newest).days > STALE_DAYS):
+        found = _class_eps(client, cik, sym, own, ni_by_tag)
+        if found:
+            eps, ni_by_tag, shares, what, class_note = found
+            notes.append(class_note)
+        else:
+            notes.append(OMITTED_NOTE.format(sym=sym, filed=filed,
+                                             after=f"for periods after {newest}" if newest else "at all"))
+    if not eps:
+        raise Unsupported("; ".join(notes) or f"{sym}: no diluted EPS facts from 10-K/10-Q filings in EDGAR")
     splits = provider.splits(sym)
     split_ev = {s.date: log.add(provider.name, sym, "split", s.ratio, key={"date": s.date.isoformat()},
                                 request=provider.request(sym)) for s in splits}
-    quarters = build_quarters(eps, ni_by_tag, shares, splits, timing_from_filings(filings))
+    quarters = build_quarters(eps, ni_by_tag, shares, splits, timing_from_filings(filings), what)
     for q in quarters:
-        ids = [log.add("sec.xbrl", sym, f.tag, f.val, request={"url": urls[f.tag]},
+        ids = [log.add("sec.xbrl", sym, f.tag, f.val, request={"url": f.url},
                        key={"start": f.start.isoformat(), "end": f.end.isoformat(), "accn": f.accn,
                             "filed": f.filed.isoformat(), "form": f.form})
                for f in q.facts]
@@ -312,7 +372,12 @@ def load_inputs(client: EdgarClient, provider: PriceProvider, symbol: str, log) 
         q.evidence = log.add("longview", sym, "eps_quarter", round(q.eps, 6),
                              key={"start": q.start.isoformat(), "end": q.end.isoformat()}, inputs=ids,
                              note=f"{q.method}; known {q.known_at.astimezone(ET):%Y-%m-%d %H:%M} ET via {q.known_via}")
-    return Inputs(sym, cik, meta.get("name", sym), quarters, splits, TTMSeries(quarters), urls, split_ev)
+    series = TTMSeries(quarters)
+    succ = successor_filing(own)
+    if succ and not pred and series.first_available() is None:
+        notes.append(SUCCESSOR_MSG.format(sym=sym, name=meta.get("name", sym), cik=cik, date=succ["filed"],
+                                          form=succ["form"]))
+    return Inputs(sym, cik, meta.get("name", sym), quarters, splits, series, urls, split_ev, "; ".join(notes) or None)
 
 
 def _ttm_evidence(log, inp: Inputs, ttm: TTM, d: dt.date) -> str:
@@ -342,7 +407,7 @@ def fmt_pe(pe) -> str:
 def pe_at(inp: Inputs, provider: PriceProvider, dates: List[dt.date], log) -> List[dict]:
     out = []
     for d in dates:
-        r: dict = {"date": d.isoformat()}
+        r: dict = {"date": d.isoformat(), **({"eps_note": inp.note} if inp.note else {})}
         try:
             bars = provider.daily_bars(inp.symbol, d - dt.timedelta(days=10), d)
         except ProviderError as e:
@@ -389,6 +454,8 @@ def render_pe_at(inp: Inputs, provider: PriceProvider, results: List[dict]) -> s
     out = [f"{inp.name} ({inp.symbol}, CIK {inp.cik}) — trailing P/E: close ÷ TTM diluted EPS known by that close",
            f"EPS: SEC EDGAR XBRL, first-filed values in today's share units · price: {provider.name} "
            "regular-session close, split-adjusted, not dividend-adjusted"]
+    if inp.note:
+        out.append(f"note: {inp.note}")
     for r in results:
         out.append("")
         if r.get("error"):
@@ -438,7 +505,7 @@ def history(inp: Inputs, provider: PriceProvider, log, start: Optional[dt.date] 
     first = inp.series.first_available()
     if first is None:
         return {"symbol": inp.symbol, "error": "no four contiguous quarters of EPS in EDGAR",
-                "coverage": COVERAGE_NOTE}
+                "note": inp.note, "coverage": COVERAGE_NOTE}
     begin = max(first.astimezone(ET).date(), start or dt.date.min)
     req = provider.request(inp.symbol, begin, today)
     bars = [b for b in provider.daily_bars(inp.symbol, begin, today) if b.complete]
@@ -452,10 +519,13 @@ def history(inp: Inputs, provider: PriceProvider, log, start: Optional[dt.date] 
         log.add(provider.name, inp.symbol, "close", b.close, key={"date": b.date.isoformat()}, request=req)
         series.append((b.date, b.close, pe_value(b.close, ttm)))
     if not series:
-        return {"symbol": inp.symbol, "error": "no session with both a close and a TTM EPS", "coverage": COVERAGE_NOTE}
+        return {"symbol": inp.symbol, "error": "no session with both a close and a TTM EPS", "note": inp.note,
+                "coverage": COVERAGE_NOTE}
     last_d, last_close, last_pe = series[-1]
-    ttm, _ = inp.series.at(close_time(last_d))
-    assert ttm is not None
+    ttm, why = inp.series.at(close_time(bars[-1].date))
+    if ttm is None:   # a history that stops short has no current P/E to place in it
+        return {"symbol": inp.symbol, "error": f"no TTM EPS at the latest close ({bars[-1].date}): {why}; "
+                f"the last session with one is {last_d}", "note": inp.note, "coverage": COVERAGE_NOTE}
     close_ev = log.add(provider.name, inp.symbol, "close", last_close, key={"date": last_d.isoformat()}, request=req)
     tev = _ttm_evidence(log, inp, ttm, last_d)
     pev = log.add("longview", inp.symbol, "pe_ttm", last_pe if last_pe == "n/m" else round(last_pe, 4),
@@ -480,17 +550,19 @@ def history(inp: Inputs, provider: PriceProvider, log, start: Optional[dt.date] 
             "to": last_d.isoformat(), "sessions": len(series), "gap_sessions": gaps,
             "current": {"date": last_d.isoformat(), "close": last_close, "ttm_eps": ttm.eps, "pe": last_pe,
                         "close_evidence": close_ev, "ttm_evidence": tev, "pe_evidence": pev},
-            "windows": windows, "coverage": COVERAGE_NOTE + f"; this series starts {series[0][0]}"}
+            "windows": windows, "note": inp.note, "coverage": COVERAGE_NOTE + f"; this series starts {series[0][0]}"}
 
 
 def render_history(h: dict, provider: PriceProvider) -> str:
+    note = f"note: {h['note']}\n" if h.get("note") else ""
     if h.get("error"):
-        return f"{h['symbol']}: {h['error']}\ncoverage: {h['coverage']}\n"
+        return f"{h['symbol']}: {h['error']}\n{note}coverage: {h['coverage']}\n"
     c = h["current"]
     out = [f"{h['name']} ({h['symbol']}, CIK {h['cik']}) — trailing P/E history: each close ÷ TTM diluted EPS known by it",
            f"EPS: SEC EDGAR XBRL first-filed values · price: {provider.name} split-adjusted, not dividend-adjusted closes",
            f"coverage: {h['coverage']} · {h['sessions']:,} sessions {h['from']} → {h['to']}"
            + (f" · {h['gap_sessions']} session(s) skipped: a quarter missing in EDGAR" if h["gap_sessions"] else ""),
+           *([note.strip()] if note else []),
            "",
            f"current ({c['date']}): close ${c['close']:,.2f} · TTM EPS ${c['ttm_eps']:,.4f} · P/E {fmt_pe(c['pe'])}"
            f"   [P/E {c['pe_evidence']}]"]

@@ -36,6 +36,9 @@ Schema (paths are relative to the workspace root)::
     data:                           # optional; used by `quotes`, `edgar` and `valuation`
       price_provider: yfinance      # default yfinance (needs the `yfinance` extra)
       sec_contact: "Name email@example.com"  # SEC fair-access User-Agent; LONGVIEW_SEC_CONTACT overrides it
+      predecessor_cik: {SYM: 12345}  # optional: the CIK (no leading zeros) holding a symbol's filings from before a
+                                     # successor registrant (new CIK, same ticker) took over; `edgar` and
+                                     # `valuation` read both
       market_context: {SPY: "S&P 500 ETF"}   # optional: what `daily` records for the backdrop ({} turns it off;
                                              # absent = longview.data.market.DEFAULT)
 
@@ -111,6 +114,7 @@ class Config:
     price_provider: str = "yfinance"
     sec_contact: Optional[str] = None
     market_context: Optional[Dict[str, str]] = None   # None = the built-in default set
+    predecessor_cik: Dict[str, str] = field(default_factory=dict)   # symbol -> 10-digit CIK
 
 
 def find_workspace(start: Path) -> Path:
@@ -225,6 +229,9 @@ def load_config(root: Path) -> Config:
         if not isinstance(market, dict):
             raise ConfigError(f"{CONFIG_NAME}: data.market_context must be a mapping of symbol to label (or a list of symbols)")
         market = {str(k).upper(): str(v) for k, v in market.items()}
+    pred = data.get("predecessor_cik") or {}
+    if not isinstance(pred, dict) or not all(str(v).strip().isdigit() for v in pred.values()):
+        raise ConfigError(f"{CONFIG_NAME}: data.predecessor_cik must map a symbol to a numeric CIK")
     return Config(root=root, levels_path=levels, prose_path=p("prose", None),
                   state_path=state_dir / STATE_FILE, alerts_log=alerts,
                   holdings_path=p("holdings", "holdings.yaml"),
@@ -233,7 +240,8 @@ def load_config(root: Path) -> Config:
                   core_asset_types=core_asset_types, portfolios=portfolios,
                   state_dir=state_dir,
                   price_provider=str(data.get("price_provider") or "yfinance"),
-                  sec_contact=str(contact).strip() if contact else None, market_context=market)
+                  sec_contact=str(contact).strip() if contact else None, market_context=market,
+                  predecessor_cik={str(k).upper(): str(v).strip().zfill(10) for k, v in pred.items()})
 
 
 # ----------------------------------------------------------------------------- notes and briefs (validate, journal)

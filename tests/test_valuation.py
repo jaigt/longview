@@ -224,3 +224,121 @@ def test_foreign_filer_is_unsupported(data_ws, cli):
          ("F2", "2024-08-01", "6-K", "", "2024-08-01T10:00:00.000Z")])
     code, out, err = cli("valuation", "pe-at", "FRGN", "--date", "2024-06-03")
     assert code == 1 and "foreign filers are unsupported" in err and "coverage:" in err
+
+
+# ---------------------------------------------------------------- real filers the plain path missed
+def _recorded(router, provider, sym, cik, fixture, closes, docs=None):
+    """Routes trimmed from real EDGAR responses, plus the filings' XBRL instances named in `docs`."""
+    from conftest import FIXTURES, load_fixture
+    from longview.data.prices import Bar
+    tickers = router.routes[edgar.TICKERS_URL]
+    tickers[str(len(tickers))] = {"cik_str": int(cik), "ticker": sym, "title": sym}
+    router.routes.update(load_fixture(fixture))
+    for url, name in (load_fixture(docs) if docs else {}).items():
+        router.docs[url] = (FIXTURES / name).read_bytes()
+    provider.bars[sym] = [Bar(dt.date.fromisoformat(d), c, True) for d, c in closes]
+
+
+def test_a_sixteen_week_fourth_quarter_counts_as_a_quarter(data_ws, cli):
+    # Costco's fiscal 2026: three 12-week quarters (83 days each) and a 16-week fourth (111 days).
+    _, provider, router = data_ws
+    _recorded(router, provider, "COST", "0000909832", "edgar_cost.json", [("2026-12-11", 1048.88)])
+    code, res, _ = pe_json(cli, "COST", "2026-12-11")
+    assert code == 0
+    q = res[0]["quarters"]
+    assert [(x["start"], x["end"]) for x in q][-1] == ("2026-05-11", "2026-08-30")
+    assert [x["as_filed"] for x in q[:3]] == [4.50, 4.58, 4.93] and q[3]["method"].startswith("derived: (NetIncomeLoss FY − 9M)")
+    assert res[0]["ttm_eps"] == pytest.approx(20.76, abs=0.01)        # the 10-K's own FY2026 diluted EPS
+
+
+def test_per_class_eps_comes_from_the_filings_own_xbrl(data_ws, cli):
+    # Visa reports EPS per share class, so the API has none; ticker V is class A on the cover page.
+    ws, provider, router = data_ws
+    _recorded(router, provider, "V", "0001403161", "edgar_visa.json", [("2026-12-11", 429.40)], "instances_visa.json")
+    code, res, _ = pe_json(cli, "V", "2026-12-11")
+    assert code == 0
+    r = res[0]
+    assert "us-gaap:CommonClassAMember" in r["eps_note"] and "omits per-class facts" in r["eps_note"]
+    assert [x["as_filed"] for x in r["quarters"][:3]] == [3.03, 3.14, 2.97]      # class A, not class C's 12-odd
+    q4 = r["quarters"][3]
+    # class A's diluted net income is the whole company's on an as-converted basis; its allocated
+    # NetIncomeLoss (20,832M for the year) is not, and is rejected because it does not reproduce the EPS
+    assert q4["method"].startswith("derived: (NetIncomeLossAvailableToCommonStockholdersDiluted[us-gaap:CommonClassAMember] FY − 9M)")
+    assert r["ttm_eps"] == pytest.approx(12.32, abs=0.02)             # the 10-K's class A diluted EPS
+    leaf = next(e for e in evidence(ws) if e["field"] == "EarningsPerShareDiluted[us-gaap:CommonClassAMember]")
+    assert leaf["request"]["url"].endswith("_htm.xml")
+    _, text, _ = cli("valuation", "history", "V")
+    assert "note: EPS is V's share class (us-gaap:CommonClassAMember)" in text and "P/E 34.8x" in text
+
+
+def test_class_is_chosen_by_the_cover_page_ticker():
+    from conftest import FIXTURES
+    from longview.data import classfacts as CF
+    inst = CF.extract((FIXTURES / "instance_brk_10q.xml").read_bytes())
+    # BRK.B is us-gaap:CommonClassBMember on the cover page; its EPS, basic only, is per brka:EquivalentClassBMember
+    assert CF.choose(inst, "BRK-B") == ("EarningsPerShareBasic", "brka:EquivalentClassBMember",
+                                        "WeightedAverageNumberOfSharesOutstandingBasic")
+    assert CF.choose(inst, "BRK-A")[1] == "brka:EquivalentClassAMember"
+    assert CF.choose(inst, "BRK27") is None and CF.choose(inst, "FWONK") is None    # a listed note; another filer
+
+    def rows(tag, member):
+        return [{"start": s, "end": e, "val": v, "accn": "X"} for t, m, s, e, v in inst["facts"] if (t, m) == (tag, member)]
+    eps, sh = rows("EarningsPerShareBasic", "brka:EquivalentClassBMember"), rows(CF.EPS_TAGS[2][1], "brka:EquivalentClassBMember")
+    total = [{"start": "2026-01-01", "end": "2026-09-30", "val": 26.92 * 2_150_404_500, "accn": "X"}]
+    assert CF.reproduces(eps, sh, total) and not CF.reproduces(eps, sh, [{**total[0], "val": total[0]["val"] / 2}])
+    with pytest.raises(edgar.EdgarError):
+        CF.extract(b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><xbrl/>')
+
+
+def test_a_trailing_eps_whose_quarters_stopped_arriving_is_not_carried_forward(data_ws, cli):
+    # Liberty Media's undimensioned EPS stops in 2016 (tracking stocks since), yet it files to this day.
+    _, provider, router = data_ws
+    _gain(router, provider)
+    later = [("B1", "2024-11-01", "10-Q", "", "2024-11-01T20:00:00.000Z"),
+             ("B2", "2025-05-01", "10-Q", "", "2025-05-01T20:00:00.000Z")]
+    router.routes[edgar.SUBMISSIONS_URL.format(cik=CIKS["GAIN"])] = _submissions(FILINGS + later)
+    from longview.data.prices import Bar
+    provider.bars["GAIN"] += [Bar(dt.date(2024, 11, 11), 62.0, True), Bar(dt.date(2024, 11, 12), 63.0, True),
+                              Bar(dt.date(2025, 6, 2), 70.0, True)]
+    code, res, _ = pe_json(cli, "GAIN", "2024-11-11", "2024-11-12", "2025-06-02")
+    assert code == 0
+    assert res[0]["pe"] is not None                         # 225 days after the 2024-03-31 quarter end
+    for r in res[1:]:
+        assert r["pe"] is None and "newest quarter with EPS in EDGAR ended 2024-03-31" in r["reason"]
+    assert "no diluted EPS for GAIN for periods after 2024-03-31" in res[2]["eps_note"]
+    code, out, _ = cli("valuation", "history", "GAIN")
+    assert code == 1 and "no TTM EPS at the latest close (2025-06-02)" in out and "the last session with one is 2024-11-11" in out
+
+
+def _successor(router, provider):
+    """SUCC took over GAIN's registration on 2024-07-01: new CIK, same business, its own 10-Qs from Q2 2024."""
+    _gain(router, provider)
+    CIKS["SUCC"] = "0009999913"
+    eps = [_fact("2024-04-01", "2024-06-30", 1.20, "S1", "2024-08-01", "10-Q", 2024, "Q2"),
+           _fact("2024-07-01", "2024-09-30", 1.30, "S2", "2024-11-01", "10-Q", 2024, "Q3")]
+    _install(router, provider, "SUCC", eps, [], [],
+             [("S0", "2024-07-01", "8-K12B", "", "2024-07-01T20:00:00.000Z"),
+              ("S1", "2024-08-01", "10-Q", "", "2024-08-01T20:00:00.000Z"),
+              ("S2", "2024-11-01", "10-Q", "", "2024-11-01T20:00:00.000Z")], [("2024-11-04", 66.0)])
+
+
+def _set_predecessor(ws, mapping):
+    import yaml
+    cfg = yaml.safe_load((ws / "longview.yaml").read_text())
+    cfg["data"]["predecessor_cik"] = mapping
+    (ws / "longview.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False))
+
+
+def test_a_successor_registrant_is_named_and_read_with_its_predecessor(data_ws, cli):
+    ws, provider, router = data_ws
+    _successor(router, provider)
+    code, out, _ = cli("valuation", "history", "SUCC")
+    assert code == 1 and "no four contiguous quarters" in out
+    assert "a successor registrant since 2024-07-01 (Form 8-K12B)" in out and "predecessor_cik: {SUCC:" in out
+    _set_predecessor(ws, {"SUCC": int(CIKS["GAIN"])})
+    code, res, _ = pe_json(cli, "SUCC", "2024-11-04")
+    assert code == 0
+    q = res[0]["quarters"]
+    assert [x["known_via"].split()[-1] for x in q] == ["K4", "A5", "S1", "S2"]       # two from each registrant
+    assert res[0]["ttm_eps"] == pytest.approx(130e6 / ((100e6 * 365 - 104e6 * 273) / 92) + 1.10 + 1.20 + 1.30)
+    assert "predecessor CIK 0009999911" in res[0]["eps_note"]

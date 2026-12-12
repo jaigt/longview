@@ -267,6 +267,54 @@ def test_fundamentals_merge_tags_compute_fcf_and_split_adjust(data_ws, cli):
     assert any(e["field"] == "fcf" and e["source"] == "longview" and len(e["inputs"]) == 2 for e in ev)
 
 
+def test_fundamentals_fill_eps_and_shares_from_the_share_class(data_ws, cli):
+    from test_valuation import _recorded
+    ws, provider, router = data_ws
+    _recorded(router, provider, "V", "0001403161", "edgar_visa.json", [], "instances_visa.json")
+    code, out, _ = cli("edgar", "fundamentals", "V", "--json")
+    assert code == 0
+    res = json.loads(out)
+    row = res["rows"][-1]
+    # class A's own figures from the FY2026 10-K, not class C's 49.30 on 12M shares
+    assert (row["year"], row["diluted_eps"], row["diluted_shares"]) == (2026, 12.32, 1_907_000_000)
+    assert row["fcf_per_share"] is None and row["net_income"] == 23_504_000_000
+    assert res["tags_used"]["diluted_eps"] == "EarningsPerShareDiluted[us-gaap:CommonClassAMember]"
+    assert "dEPS and Shrs(M) are V's share class (us-gaap:CommonClassAMember)" in res["eps_note"]
+    eps = next(e for e in evidence(ws) if e["field"] == "diluted_eps")
+    assert eps["request"]["url"].endswith("/000140316126000134/v-20260930_htm.xml")
+    # AAPL has its EPS in the API: no filing instance is fetched for it
+    n = len(router.requests)
+    cli("edgar", "fundamentals", "AAPL")
+    assert not [u for u, _ in router.requests[n:] if u.endswith(".xml")]
+
+
+def test_fundamentals_name_a_successor_registrant_and_read_its_predecessor(data_ws, cli):
+    from longview.data.edgar import COMPANYFACTS_URL
+    from test_valuation import CIKS, _fact, _set_predecessor, _successor
+    ws, provider, router = data_ws
+    _successor(router, provider)
+
+    def facts(*rows):
+        return {"entityName": "Synthetic Co", "facts": {"us-gaap": {"Revenues": {"units": {"USD": list(rows)}}}}}
+    router.routes[COMPANYFACTS_URL.format(cik=CIKS["SUCC"])] = facts(
+        _fact("2024-07-01", "2024-09-30", 30e6, "S2", "2024-11-01", "10-Q", 2024, "Q3"))
+    router.routes[COMPANYFACTS_URL.format(cik=CIKS["GAIN"])] = facts(
+        _fact("2023-01-01", "2023-12-31", 100e6, "A4", "2024-02-15", "10-K", 2023, "FY"))
+    code, _, err = cli("edgar", "fundamentals", "SUCC")
+    assert code == 1 and "no annual 10-K data extracted" in err
+    assert "a successor registrant since 2024-07-01 (Form 8-K12B)" in err and "predecessor_cik: {SUCC:" in err
+    _set_predecessor(ws, {"SUCC": int(CIKS["GAIN"])})
+    code, out, _ = cli("edgar", "fundamentals", "SUCC", "--json")
+    res = json.loads(out)
+    assert code == 0 and [(r["year"], r["revenue"]) for r in res["rows"]] == [(2023, 100e6)]
+    assert "predecessor CIK 0009999911" in res["eps_note"]
+    rev = next(e for e in evidence(ws) if e["field"] == "revenue" and e["symbol"] == "SUCC")
+    assert rev["request"]["url"] == COMPANYFACTS_URL.format(cik=CIKS["GAIN"])
+    _set_predecessor(ws, {"SUCC": "not a cik"})
+    code, _, err = cli("edgar", "fundamentals", "SUCC")
+    assert code == 2 and "data.predecessor_cik" in err
+
+
 def _filings_window(cli, *extra):
     return cli("edgar", "filings", "AAPL", "--date", "2026-12-05", *extra)
 

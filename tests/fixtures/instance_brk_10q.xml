@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:xbrldi="http://xbrl.org/2006/xbrldi" xmlns:us-gaap="http://fasb.org/us-gaap/2025" xmlns:dei="http://xbrl.sec.gov/dei/2025" xmlns:brka="http://example.invalid/brka">
+ <context id="c1"><entity><identifier scheme="http://www.sec.gov/CIK">0001067983</identifier><segment><xbrldi:explicitMember dimension="us-gaap:StatementClassOfStockAxis">us-gaap:CommonClassAMember</xbrldi:explicitMember></segment></entity><period><startDate>2026-01-01</startDate><endDate>2026-09-30</endDate></period></context>
+ <context id="c2"><entity><identifier scheme="http://www.sec.gov/CIK">0001067983</identifier><segment><xbrldi:explicitMember dimension="us-gaap:StatementClassOfStockAxis">us-gaap:CommonClassBMember</xbrldi:explicitMember></segment></entity><period><startDate>2026-01-01</startDate><endDate>2026-09-30</endDate></period></context>
+ <context id="c3"><entity><identifier scheme="http://www.sec.gov/CIK">0001067983</identifier><segment><xbrldi:explicitMember dimension="us-gaap:StatementClassOfStockAxis">brka:MOnePointOneTwoFiveSeniorNotesDueTwoThousandTwentySevenMember</xbrldi:explicitMember></segment></entity><period><startDate>2026-01-01</startDate><endDate>2026-09-30</endDate></period></context>
+ <context id="c4"><entity><identifier scheme="http://www.sec.gov/CIK">0001067983</identifier><segment><xbrldi:explicitMember dimension="us-gaap:StatementClassOfStockAxis">brka:EquivalentClassAMember</xbrldi:explicitMember></segment></entity><period><startDate>2026-07-01</startDate><endDate>2026-09-30</endDate></period></context>
+ <context id="c5"><entity><identifier scheme="http://www.sec.gov/CIK">0001067983</identifier><segment><xbrldi:explicitMember dimension="us-gaap:StatementClassOfStockAxis">brka:EquivalentClassAMember</xbrldi:explicitMember></segment></entity><period><startDate>2026-01-01</startDate><endDate>2026-09-30</endDate></period></context>
+ <context id="c6"><entity><identifier scheme="http://www.sec.gov/CIK">0001067983</identifier><segment><xbrldi:explicitMember dimension="us-gaap:StatementClassOfStockAxis">brka:EquivalentClassBMember</xbrldi:explicitMember></segment></entity><period><startDate>2026-07-01</startDate><endDate>2026-09-30</endDate></period></context>
+ <context id="c7"><entity><identifier scheme="http://www.sec.gov/CIK">0001067983</identifier><segment><xbrldi:explicitMember dimension="us-gaap:StatementClassOfStockAxis">brka:EquivalentClassBMember</xbrldi:explicitMember></segment></entity><period><startDate>2026-01-01</startDate><endDate>2026-09-30</endDate></period></context>
+ <dei:TradingSymbol contextRef="c1">BRK.A</dei:TradingSymbol>
+ <dei:TradingSymbol contextRef="c2">BRK.B</dei:TradingSymbol>
+ <dei:TradingSymbol contextRef="c3">BRK27</dei:TradingSymbol>
+ <us-gaap:EarningsPerShareBasic contextRef="c4" unitRef="u" decimals="INF">15502</us-gaap:EarningsPerShareBasic>
+ <us-gaap:EarningsPerShareBasic contextRef="c5" unitRef="u" decimals="INF">40377</us-gaap:EarningsPerShareBasic>
+ <us-gaap:EarningsPerShareBasic contextRef="c6" unitRef="u" decimals="INF">10.33</us-gaap:EarningsPerShareBasic>
+ <us-gaap:EarningsPerShareBasic contextRef="c7" unitRef="u" decimals="INF">26.92</us-gaap:EarningsPerShareBasic>
+ <us-gaap:WeightedAverageNumberOfSharesOutstandingBasic contextRef="c4" unitRef="u" decimals="INF">1426372</us-gaap:WeightedAverageNumberOfSharesOutstandingBasic>
+ <us-gaap:WeightedAverageNumberOfSharesOutstandingBasic contextRef="c5" unitRef="u" decimals="INF">1433603</us-gaap:WeightedAverageNumberOfSharesOutstandingBasic>
+ <us-gaap:WeightedAverageNumberOfSharesOutstandingBasic contextRef="c6" unitRef="u" decimals="INF">2139557257</us-gaap:WeightedAverageNumberOfSharesOutstandingBasic>
+ <us-gaap:WeightedAverageNumberOfSharesOutstandingBasic contextRef="c7" unitRef="u" decimals="INF">2150404500</us-gaap:WeightedAverageNumberOfSharesOutstandingBasic>
+</xbrl>

@@ -10,6 +10,9 @@ capex tag changes), so each metric fills each year from the highest-priority tag
 Revenue takes the max across its tag family per year, because the ASC 606 contract tag can cover
 only part of revenue (lease income at a REIT, for one).
 
+A filer that reports EPS per share class has no EPS or share count in companyfacts, which omits
+dimensioned facts; `class_series` fills those two columns from the 10-Ks' own XBRL (`classfacts`).
+
 A year is the fiscal year containing most of the period: the end date's year, except a 52/53-week
 year ending in the first week of January belongs to the year before.
 """
@@ -18,6 +21,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Dict, List, Optional, Tuple
 
+from .classfacts import ClassFacts, reproduces
 from .prices import Split, split_factor
 
 FLOW_TAGS = {
@@ -131,14 +135,51 @@ def _revenue(cf: dict) -> Tuple[Dict[int, Tuple[str, dict]], List[str]]:
     return per_year, used
 
 
-def build_series(cf: dict, max_years: int = 15, splits: Optional[List[Split]] = None):
-    """Return (rows, tags_used, facts) where facts[(metric, year)] = (tag, fact, adjusted value)."""
+def merge_facts(cf: dict, older: dict, older_url: str) -> dict:
+    """`cf` with a predecessor registrant's facts added, each of those carrying its own source URL."""
+    facts: Dict[str, dict] = {}
+    for src, url in ((cf, None), (older, older_url)):
+        for ns, tags in src.get("facts", {}).items():
+            for tag, body in tags.items():
+                for unit, rows in body.get("units", {}).items():
+                    dst = facts.setdefault(ns, {}).setdefault(tag, {"units": {}})["units"].setdefault(unit, [])
+                    dst += rows if url is None else [{**r, "url": url} for r in rows]
+    return {**cf, "facts": facts}
+
+
+CLASS_NOTE = ("{cols} {sym}'s share class ({member}), from the 10-Ks' own XBRL because EDGAR's API omits "
+              "per-class facts; inline-XBRL filings only, so years before the first of those stay '—'")
+
+
+OMITTED_NOTE = ("dEPS and Shrs(M) are '—' where EDGAR's API has neither for {sym}. It carries only facts reported "
+                "without a dimension, so figures reported per share class or tracking stock (the usual cause) "
+                "are absent, and the latest 10-K's own XBRL ties no per-class EPS to the ticker {sym} either: "
+                "read them from the 10-K itself")
+
+
+def class_series(cf: dict, sym: str, cls: ClassFacts) -> Tuple[Dict[str, List[str]], str]:
+    """Add a share class's EPS to `cf` under its `Tag[member]` name, and its share count when net
+    income ÷ that count reproduces the EPS. Returns build_series' `extra` and the note to print."""
+    tags = cf["facts"]["us-gaap"]
+    tags[cls.name(cls.eps_tag)] = {"units": {"USD/shares": cls.eps}}
+    extra = {"diluted_eps": [cls.name(cls.eps_tag)]}
+    if reproduces(cls.eps, cls.shares, _units(cf, "NetIncomeLoss")):
+        tags[cls.name(cls.shares_tag)] = {"units": {"shares": cls.shares}}
+        extra["diluted_shares"] = [cls.name(cls.shares_tag)]
+    note = CLASS_NOTE.format(cols="dEPS and Shrs(M) are" if len(extra) == 2 else "dEPS is", sym=sym, member=cls.member)
+    return extra, note + ("; it is basic EPS, the only one this filer reports" if cls.basic else "")
+
+
+def build_series(cf: dict, max_years: int = 15, splits: Optional[List[Split]] = None,
+                 extra: Optional[Dict[str, List[str]]] = None):
+    """Return (rows, tags_used, facts) where facts[(metric, year)] = (tag, fact, adjusted value).
+    `extra` names further tags per metric, tried after the standard ones."""
     series: Dict[str, Dict[int, Tuple[str, dict]]] = {}
     used: Dict[str, str] = {}
     series["revenue"], u = _revenue(cf)
     used["revenue"] = "+".join(u)
     for name, tags in FLOW_TAGS.items():
-        series[name], u = _merge(cf, tags, annual_flow)
+        series[name], u = _merge(cf, tags + (extra or {}).get(name, []), annual_flow)
         used[name] = "+".join(u)
     fy_ends: Dict[int, str] = {}
     for vals in series.values():
@@ -201,7 +242,7 @@ def record_evidence(log, symbol: str, url: str, rows: List[dict], facts: dict) -
             continue
         key = {"tag": tag, "start": it.get("start"), "end": it["end"], "accn": it.get("accn"), "filed": it.get("filed")}
         note = None if v == float(it["val"]) else f"as filed {it['val']}; split-adjusted to today's share units"
-        ids[(name, y)] = log.add("sec.xbrl", symbol, name, v, key=key, request={"url": url}, note=note)
+        ids[(name, y)] = log.add("sec.xbrl", symbol, name, v, key=key, request={"url": it.get("url", url)}, note=note)
     for r in rows:
         for name, deps in DERIVED.items():
             if r.get(name) is None:
@@ -225,7 +266,7 @@ def _fmt(v: Optional[float], kind: str) -> str:
 
 
 def render(symbol: str, name: str, cik: str, rows: List[dict], used: Dict[str, str],
-           split_note: Optional[str]) -> str:
+           split_note: Optional[str], eps_note: Optional[str] = None) -> str:
     out = [f"{name} ({symbol}, CIK {cik}) — SEC EDGAR XBRL companyfacts, annual (10-K), latest-filed value per year",
            f"fiscal years {rows[0]['year']}–{rows[-1]['year']} · $B unless noted · XBRL history starts ~2009, "
            "so earlier years are not available", ""]
@@ -249,6 +290,8 @@ def render(symbol: str, name: str, cik: str, rows: List[dict], used: Dict[str, s
     out.append("FCF = CFO − capex (owner-earnings proxy). ROIC = NOPAT ÷ (equity + LT debt − cash), "
                "NOPAT = OpInc × (1 − effective tax); 'n/m' when book equity makes it meaningless "
                "(buybacks, goodwill) or it cannot be derived ('—').")
+    if eps_note:
+        out.append(eps_note)
     if split_note:
         out.append(split_note)
     return "\n".join(out) + "\n"
