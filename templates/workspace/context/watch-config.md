@@ -2,7 +2,8 @@
 
 The prose home for every armed name: anchor rationale, the on-trip checklist, and history. The numbers
 (levels, fair values, row tags, clock resets) are canonical in `context/levels.yaml`. Edit the two
-together; `longview tracker check` must pass.
+together; `longview tracker check` must pass. `longview tracker set SYM ...` adds or updates a name in
+both at once and leaves any line it does not own (see `--help`) as written.
 
 ## How it works
 

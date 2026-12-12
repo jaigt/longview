@@ -1,0 +1,457 @@
+"""`longview tracker set`: create or update one watched name in the levels file and its prose section
+in one step, then run the levels-vs-prose check.
+
+The levels file is edited as text, one key of one name's block at a time, so its comments, key order and
+every other name stay as they were. The result is parsed back and compared with the intended entry before
+anything is written. Both edits are checked on staged copies first; the real files are written only when
+the check finds nothing new.
+"""
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import datetime as dt
+import math
+import re
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import yaml
+
+from .config import Config, ConfigError, load_notes_config
+from .tracker import fmt_level
+
+TYPES = ("ADD", "ENTRY")
+KEY_ORDER = ("name", "type", "bucket", "sleeves", "status", "fair", "fair_label", "tiers", "markers", "no_add", "note")
+BLOCK_LISTS = ("tiers", "markers")
+QUOTED = ("fair_label", "note")
+OWNED = ("status", "bucket / type", "tiers", "anchor")
+ON_TRIP = ("- **On trip — check:** is the drop sentiment or the thesis breaking? Any filing, rating change or "
+           "earnings date inside 5 trading days? Sizing headroom from the tracker.")
+
+DESCRIPTION = """\
+Create or update one name in the levels file and in its `### SYM — Name` section of the prose file,
+then run the check `tracker check` runs. Nothing is written when an input is invalid or the two files
+would disagree. Exit 0 when they agree, 1 when they do not, 2 on a usage error.
+
+Arm:   --name --bucket --type --fair N --tier "NAME=LEVEL" [--tier ...] --anchor TEXT   (status: active)
+Pend:  --pending --reason TEXT with --name --bucket --type; drops fair, fair_label and tiers
+
+Updating an existing name: a flag not given keeps its current value. --tier adds a tier or changes the
+level of the tier with that name; other tiers stay (--remove-tier drops one). A tier whose level changes
+loses clock_reset, resolved_by and reopen_below; everything else in the entry is kept.
+
+Section lines this command owns and rewrites: Status, Bucket / type, Tiers, and Anchor (rewritten only
+when --anchor is given, removed when the name is pended). --note writes the Note line. An "On trip —
+check" line is added when a name is armed and has none. Every other line in the section is left alone.
+The section moves between `## Active` and `## Pending` with the status."""
+
+
+# ----------------------------------------------------------------------------- inputs
+def _number(flag: str, raw: str) -> float:
+    try:
+        x = float(str(raw).replace(",", "").lstrip("$"))
+    except ValueError:
+        raise ConfigError(f"{flag}: '{raw}' is not a number")
+    if not math.isfinite(x) or x <= 0:
+        raise ConfigError(f"{flag}: '{raw}' must be a positive number")
+    x = round(x, 2)
+    return int(x) if x.is_integer() else x
+
+
+def _line(s: Optional[str]) -> Optional[str]:
+    return " ".join(s.split()) if s else None
+
+
+def _tier_args(items: List[str]) -> List[Tuple[str, float]]:
+    out: List[Tuple[str, float]] = []
+    for it in items:
+        name, eq, level = it.rpartition("=")
+        name = _line(name)
+        if not eq or not name:
+            raise ConfigError(f"--tier: '{it}' must be NAME=LEVEL, e.g. \"fat pitch=235\"")
+        if name in [n for n, _ in out]:
+            raise ConfigError(f"--tier: '{name}' is given twice")
+        out.append((name, _number(f"--tier {name}", level)))
+    return out
+
+
+def build_entry(cfg: Config, sym: str, cur: Optional[dict], a) -> dict:
+    """The name's new levels entry: the current one with the given flags applied. Raises on bad input."""
+    was = None if cur is None else cur.get("status", "active")
+    if a.pending and (a.fair is not None or a.tier or a.remove_tier or a.anchor):
+        raise ConfigError("--pending takes --reason, not --fair, --tier, --remove-tier or --anchor")
+    if a.reason and not a.pending:
+        raise ConfigError("--reason goes with --pending")
+    new = dict(cur or {})
+    for key, val in (("name", _line(a.name)), ("type", a.type), ("bucket", a.bucket)):
+        if val:
+            new[key] = val
+    if a.sleeves is not None:
+        new["sleeves"] = [s.strip() for s in a.sleeves.split(",") if s.strip()]
+    elif cur is None:
+        new["sleeves"] = [next(iter(cfg.sleeves))]
+    missing = [f"--{k}" for k in ("name", "bucket", "type") if not new.get(k)]
+    if missing:
+        raise ConfigError(f"{sym}: {'a new name' if cur is None else 'this name'} needs {', '.join(missing)}")
+    if new["type"] not in TYPES:
+        raise ConfigError(f"{sym}: type '{new['type']}' must be one of {', '.join(TYPES)}")
+    if new["bucket"] not in cfg.buckets:
+        raise ConfigError(f"{sym}: bucket '{new['bucket']}' is not defined in longview.yaml (buckets: {', '.join(cfg.buckets)})")
+    if a.sleeves is not None and not new["sleeves"]:
+        raise ConfigError("--sleeves: name at least one sleeve")
+    for s in new.get("sleeves") or []:
+        if s not in cfg.sleeves:
+            raise ConfigError(f"{sym}: sleeve '{s}' is not defined in longview.yaml (sleeves: {', '.join(cfg.sleeves)})")
+
+    arming = a.fair is not None or bool(a.tier)
+    status = "pending" if a.pending else "active" if (arming or cur is None) else was
+    if cur is None or "status" in cur or status != "active":
+        new["status"] = status
+    if status == "pending":
+        for key in ("fair", "fair_label", "tiers"):
+            new.pop(key, None)
+        return new
+
+    fair_changed = False
+    if a.fair is not None:
+        fair = _number("--fair", a.fair)
+        fair_changed = cur is None or cur.get("fair") != fair
+        new["fair"], new["fair_label"] = fair, "~" + fmt_level(fair)
+    tiers = [dict(t) for t in new.get("tiers") or []]
+    for name in a.remove_tier:
+        if _line(name) not in [t.get("name") for t in tiers]:
+            raise ConfigError(f"--remove-tier: {sym} has no tier named '{name}'")
+        tiers = [t for t in tiers if t.get("name") != _line(name)]
+    for name, level in _tier_args(a.tier):
+        at = next((i for i, t in enumerate(tiers) if t.get("name") == name), None)
+        if at is None:
+            tiers.append({"name": name, "level": level})
+        elif tiers[at].get("level") != level:
+            tiers[at] = {"name": name, "level": level}
+    if tiers or "tiers" in new:
+        new["tiers"] = tiers
+    if (was != "active" or arming or a.remove_tier) and not ((new.get("fair") or new.get("fair_cad")) and tiers):
+        raise ConfigError(f"{sym}: arming needs --fair and at least one --tier (or pend it with --pending --reason)")
+    if (was != "active" or fair_changed) and not a.anchor:
+        raise ConfigError(f"{sym}: --anchor is needed when a name is armed or its fair value changes (the reasoning for the number)")
+    return new
+
+
+# ----------------------------------------------------------------------------- levels file (text edit)
+def _flow(v: Any, quote: bool = False) -> str:
+    s = yaml.safe_dump(v, default_flow_style=True, allow_unicode=True, sort_keys=False, width=10 ** 9,
+                       default_style='"' if quote else None).strip()
+    return s[:-3].strip() if s.endswith("\n...") else s
+
+
+def _rank(key: str) -> int:
+    return KEY_ORDER.index(key) if key in KEY_ORDER else len(KEY_ORDER)
+
+
+def _key_lines(key: str, value: Any, pad: str) -> List[str]:
+    if key in BLOCK_LISTS and value and all(isinstance(x, dict) for x in value):
+        return [f"{pad}{key}:"] + [f"{pad}  - {_flow(x)}" for x in value]
+    return [f"{pad}{key}: {_flow(value, quote=key in QUOTED and isinstance(value, str))}"]
+
+
+def _entry_lines(sym: str, entry: dict, indent: int) -> List[str]:
+    pad = " " * (indent + 2)
+    return [f"{' ' * indent}{_flow(sym)}:"] + [ln for k in sorted(entry, key=_rank) for ln in _key_lines(k, entry[k], pad)]
+
+
+def _content(line: str) -> bool:
+    s = line.strip()
+    return bool(s) and not s.startswith("#")
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _rewrite_block(block: List[str], old: dict, entry: dict) -> Optional[List[str]]:
+    """Rewrite only the keys whose value changed in one name's block (`block[0]` is its `SYM:` line).
+    None when the block is not laid out one key per line, so the caller re-renders it whole."""
+    body = [ln for ln in block[1:] if _content(ln)]
+    if not body or not re.fullmatch(r"\s*\S+\s*:\s*(#.*)?", block[0]):
+        return None
+    fi = _indent(body[0])
+    chunks: List[Tuple[Optional[str], List[str]]] = []
+    for ln in block[1:]:
+        m = re.match(r"(\w+)\s*:(\s|$)", ln.strip()) if _content(ln) and _indent(ln) == fi else None
+        if m:
+            chunks.append((m.group(1), [ln]))
+        elif chunks:
+            chunks[-1][1].append(ln)
+        else:
+            chunks.append((None, [ln]))
+    if [k for k, _ in chunks if k] != [str(k) for k in old]:
+        return None
+    pad = " " * fi
+    out: List[Tuple[Optional[str], List[str]]] = []
+    for key, lines in chunks:
+        if key is None or (key in entry and entry[key] == old[key]):
+            out.append((key, lines))
+        elif key in entry:
+            # comment lines that trail a rewritten key sit above the next key: keep them
+            n = len(lines)
+            while not _content(lines[n - 1]):
+                n -= 1
+            out.append((key, _key_lines(key, entry[key], pad)))
+            if lines[n:]:
+                out.append((None, lines[n:]))
+    for key in sorted((k for k in entry if k not in old), key=_rank):
+        after = [i for i, (k, _) in enumerate(out) if k and _rank(k) <= _rank(key)]
+        out.insert(after[-1] + 1 if after else 0, (key, _key_lines(key, entry[key], pad)))
+    return [block[0]] + [ln for _, lines in out for ln in lines]
+
+
+def edit_levels(text: str, sym: str, old: Optional[dict], entry: dict) -> str:
+    lines = text.split("\n")
+    top = next((i for i, ln in enumerate(lines) if re.match(r"names\s*:", ln)), None)
+    if top is None:
+        raise ConfigError("the levels file needs a `names:` mapping (use `names: {}` when nothing is tracked yet)")
+    end = next((i for i in range(top + 1, len(lines)) if _content(lines[i]) and _indent(lines[i]) == 0), len(lines))
+    children = [i for i in range(top + 1, end) if _content(lines[i])]
+    head = re.fullmatch(r"names\s*:\s*([^#]*?)\s*(#.*)?", lines[top])
+    if head is None or head.group(1) not in ("", "{}", "null", "~"):
+        raise ConfigError("the levels file writes `names:` on one line; put each name on its own lines first")
+    if not children:
+        lines[top] = "names:" + (f"  {head.group(2)}" if head.group(2) else "")
+        lines[top + 1:top + 1] = _entry_lines(sym, entry, 2)
+        return "\n".join(lines)
+    ci = _indent(lines[children[0]])
+    key_re = re.compile(r" {%d}([\"']?)%s\1\s*:(\s|$)" % (ci, re.escape(sym)))
+    k = next((i for i in children if key_re.match(lines[i])), None)
+    if k is None or old is None:
+        last = max(i for i in range(top + 1, end) if lines[i].strip() and _indent(lines[i]) > 0)
+        lines[last + 1:last + 1] = _entry_lines(sym, entry, ci)
+        return "\n".join(lines)
+    body = [i for i in children if k < i < next((j for j in children if j > k and _indent(lines[j]) <= ci), end)]
+    e = body[-1] + 1 if body else k + 1
+    lines[k:e] = _rewrite_block(lines[k:e], old, entry) or _entry_lines(sym, entry, ci)
+    return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------------- prose file
+_HEADING = re.compile(r"###[ \t]+([A-Za-z0-9.\-]+)(?![\w.\-])")
+_LABEL = re.compile(r"-\s+\*{0,2}([^:*\n]+?)\s*:\*{0,2}")
+
+
+def _kind(item: List[str]) -> Optional[str]:
+    m = _LABEL.match(item[0])
+    if not m:
+        return None
+    label = re.sub(r"\s*/\s*", " / ", m.group(1).strip().lower())
+    if label.startswith("on trip"):
+        return "on trip"
+    return label if label in OWNED or label == "note" else None
+
+
+def _items(lines: List[str]) -> List[List[str]]:
+    """Group a section body into bullets (with their indented continuation lines) and other lines."""
+    items: List[List[str]] = []
+    for ln in lines:
+        if items and items[-1][0].startswith("- ") and ln[:1] in (" ", "\t") and ln.strip():
+            items[-1].append(ln)
+        else:
+            items.append([ln])
+    return items
+
+
+def _tiers_text(entry: dict) -> str:
+    fair = entry.get("fair")
+    return " · ".join(f"{t['name']} ≤ {fmt_level(float(t['level']))}"
+                      + (" (at fair)" if fair is not None and float(t["level"]) == float(fair) else "")
+                      for t in entry.get("tiers") or [])
+
+
+def _section_body(body: List[str], entry: dict, was: Optional[str], anchor: Optional[str], note: Optional[str],
+                  reason: Optional[str]) -> List[str]:
+    items = _items(body)
+    kinds = [_kind(i) for i in items]
+    have = {k: i for i, k in zip(reversed(items), reversed(kinds)) if k}
+    active = entry.get("status", "active") == "active"
+    owned = [[f"- **Status:** {'ACTIVE' if active else 'PENDING'}"],
+             [f"- **Bucket / type:** {entry['bucket']} · {entry['type']}"]]
+    if active:
+        owned.append([f"- **Tiers:** {_tiers_text(entry)}"])
+        label = entry.get("fair_label") or ""
+        if anchor:
+            stated = label and label.lstrip("~").split()[0] in anchor
+            owned.append([f"- **Anchor:** {anchor}" if stated or not label else f"- **Anchor:** fair {label}: {anchor}"])
+        elif "anchor" in have:
+            owned.append(have["anchor"])
+        if was != "active" and "on trip" not in have:
+            owned.append([ON_TRIP])
+    elif reason:
+        owned.append([f"- **Tiers:** none yet: {reason}"])
+    elif was == "pending" and "tiers" in have:
+        owned.append(have["tiers"])
+    else:
+        raise ConfigError("--pending needs --reason (why there is no level yet)")
+    first = next((i for i, k in enumerate(kinds) if k in OWNED), 0)
+    before = [i for i, k in zip(items[:first], kinds[:first]) if k not in OWNED]
+    after = [i for i, k in zip(items[first:], kinds[first:]) if k not in OWNED]
+    out = before + owned + after
+    if note:
+        line = [f"- **Note:** {note}"]
+        if "note" in have:
+            out[next(i for i, x in enumerate(out) if x is have["note"])] = line
+        else:
+            out.append(line)
+    return [ln for item in out for ln in item]
+
+
+def edit_prose(text: str, heading: str, entry: dict, was: Optional[str], *, rename: bool, anchor: Optional[str],
+               note: Optional[str], reason: Optional[str]) -> str:
+    lines = text.split("\n")
+    target = "Active" if entry.get("status", "active") == "active" else "Pending"
+
+    def is_h2(ln: str, title: Optional[str] = None) -> bool:
+        return ln.startswith("## ") and (title is None or ln[3:].strip().lower() == title.lower())
+
+    h = next((i for i, ln in enumerate(lines) if (m := _HEADING.match(ln)) and m.group(1) == heading), None)
+    body: List[str] = []
+    head = f"### {heading} — {entry['name']}"
+    under = None
+    if h is not None:
+        end = next((i for i in range(h + 1, len(lines)) if lines[i].startswith("### ") or is_h2(lines[i])), len(lines))
+        stop = end
+        while stop > h + 1 and not lines[stop - 1].strip():
+            stop -= 1
+        body = lines[h + 1:stop]
+        if not rename:
+            head = lines[h]
+        under = next((lines[i] for i in range(h, -1, -1) if is_h2(lines[i])), None)
+    section = [head] + _section_body(body, entry, was, anchor, note, reason)
+    if h is not None and under is not None and is_h2(under, target):
+        lines[h:stop] = section
+        return "\n".join(lines)
+    if h is not None:
+        del lines[h:end]
+    t = next((i for i, ln in enumerate(lines) if is_h2(ln, target)), None)
+    if t is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ["", f"## {target}", ""]
+        t = len(lines) - 2
+    end = next((i for i in range(t + 1, len(lines)) if is_h2(lines[i])), len(lines))
+    stop = end
+    while stop > t + 1 and not lines[stop - 1].strip():
+        stop -= 1
+    lines[stop:end] = [""] + section + [""]
+    return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------------- command
+def add_command(sub) -> None:
+    p = sub.add_parser("set", help="create or update one name in the levels file and its prose section together",
+                       description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("symbol", help="the symbol as the levels file keys it")
+    p.add_argument("--name", help="company name (the section heading is `### SYM — NAME`)")
+    p.add_argument("--bucket", help="a bucket from longview.yaml")
+    p.add_argument("--type", type=str.upper, choices=TYPES, help="ADD = held, an add-zone watch; ENTRY = watch-only candidate")
+    p.add_argument("--sleeves", help="comma-separated sleeve keys from longview.yaml (default for a new name: the first sleeve)")
+    p.add_argument("--fair", help="fair value per share; fair_label is derived from it")
+    p.add_argument("--tier", action="append", default=[], metavar="NAME=LEVEL", help='a trip tier, e.g. "fat pitch=235" (repeatable)')
+    p.add_argument("--remove-tier", action="append", default=[], metavar="NAME", help="drop the tier with this name (repeatable)")
+    p.add_argument("--anchor", help="the reasoning behind the fair value; needed when arming or changing --fair")
+    p.add_argument("--note", help="the section's Note line")
+    p.add_argument("--pending", action="store_true", help="record the name without levels; needs --reason")
+    p.add_argument("--reason", help="with --pending: why there is no level yet")
+
+
+def _problems(cfg: Config, notes) -> List[str]:
+    from .validate import Validator
+    v = Validator(cfg, notes, dt.date.today())
+    levels = v.levels()
+    if levels is not None:
+        v.prose(levels)
+    return [f.message for f in v.findings]
+
+
+def _rel(cfg: Config, p: Path) -> str:
+    try:
+        return str(p.resolve().relative_to(cfg.root))
+    except ValueError:
+        return str(p)
+
+
+def run_set(cfg: Config, a) -> int:
+    sym = a.symbol.upper().replace("/", ".")
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9.\-]*", sym):
+        raise ConfigError(f"'{a.symbol}' is not a symbol: use letters, digits, dots and hyphens")
+    lpath, ppath = cfg.levels_path, cfg.prose_path
+    for p in (lpath, ppath):
+        if p is not None and not p.is_file():
+            raise ConfigError(f"{_rel(cfg, p)} not found")
+    levels_text = lpath.read_text()
+    try:
+        raw = yaml.safe_load(levels_text) or {}
+    except yaml.YAMLError as e:
+        raise ConfigError(f"{lpath.name}: not valid YAML ({str(e).splitlines()[0]})")
+    names = (raw.get("names") if isinstance(raw, dict) else None) or {}
+    cur = names.get(sym) if isinstance(names, dict) else None
+    if not isinstance(names, dict) or not isinstance(cur, (dict, type(None))):
+        raise ConfigError(f"{lpath.name}: needs a `names:` mapping of symbol to entry")
+    was = None if cur is None else cur.get("status", "active")
+    entry = build_entry(cfg, sym, cur, a)
+    status = entry.get("status", "active")
+
+    new_levels = edit_levels(levels_text, sym, cur, entry)
+    try:
+        ok = yaml.safe_load(new_levels) == {**raw, "names": {**names, sym: entry}}
+    except yaml.YAMLError:
+        ok = False
+    if not ok:
+        raise ConfigError(f"{lpath.name}: the {sym} entry is laid out in a way this command cannot edit safely; nothing written")
+    prose_text = new_prose = None
+    if ppath is not None:
+        prose_text = ppath.read_text()
+        new_prose = edit_prose(prose_text, cfg.aliases.get(sym, sym), entry, was, rename=bool(a.name),
+                               anchor=_line(a.anchor), note=_line(a.note), reason=_line(a.reason))
+    if new_levels == levels_text and new_prose == prose_text:
+        print(f"{sym}: no change")
+        after = _problems(cfg, load_notes_config(cfg))
+    else:
+        notes = load_notes_config(cfg)
+        before = _problems(cfg, notes)
+        with tempfile.TemporaryDirectory() as tmp:
+            staged = dataclasses.replace(cfg, levels_path=Path(tmp) / "levels" / lpath.name,
+                                         prose_path=Path(tmp) / "prose" / ppath.name if ppath else None)
+            for p, text in ((staged.levels_path, new_levels), (staged.prose_path, new_prose)):
+                if p is not None:
+                    p.parent.mkdir()
+                    p.write_text(text)
+            after = _problems(staged, notes)
+        new = [p for p in after if p not in before]
+        heading = cfg.aliases.get(sym, sym)
+        if any(p.startswith(f"{sym}: no '### {heading} —' section") for p in new):
+            raise ConfigError(f"{sym}: the heading check cannot match '### {heading}'; map the symbol to a heading "
+                              "it accepts under `aliases:` in longview.yaml")
+        if new:
+            print(f"{sym}: nothing written; the change would leave the workspace failing its check:")
+            for p in new:
+                print(f"- {p}")
+            return 1
+        lpath.write_text(new_levels)
+        if ppath is not None:
+            try:
+                ppath.write_text(new_prose)
+            except OSError as e:
+                lpath.write_text(levels_text)
+                raise ConfigError(f"could not write {_rel(cfg, ppath)} ({e}); {_rel(cfg, lpath)} restored, nothing changed")
+        verb = f"added as {status}" if cur is None else f"moved {was} → {status}" if was != status else f"updated ({status})"
+        detail = f"fair {entry.get('fair_label') or '—'} · {_tiers_text(entry)}" if status == "active" else "no levels"
+        where = _rel(cfg, lpath) + (f" and {_rel(cfg, ppath)} (## {'Active' if status == 'active' else 'Pending'})" if ppath else "")
+        print(f"{sym}: {verb} · {entry['bucket']} · {entry['type']} · {detail} → {where}")
+    pname = ppath.name if ppath else "prose"
+    if after:
+        print(f"{lpath.name} vs {pname} — DIVERGENCE:")
+        for p in after:
+            print(f"- {p}")
+        return 1
+    print(f"{lpath.name} and {pname} agree on every level, fair label and status.")
+    return 0

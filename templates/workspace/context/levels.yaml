@@ -2,6 +2,7 @@
 # matching `### SYM — Name` section under `## Active` in watch-config.md that says ACTIVE and states
 # each tier level as a dollar amount and the fair label; `longview tracker check` diffs the two.
 # Arming, moving or removing a level is confirm-first.
+# `longview tracker set SYM ...` writes a name here and its section there in one step (`--help` lists the flags).
 version: 1
 proximity_band_pct: 10   # flag a name as "near" within this % above its nearest tier
 move_flag_pct: 3         # flag a name as "moved" on a day or since-last-run move of this %

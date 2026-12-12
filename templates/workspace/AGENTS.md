@@ -44,6 +44,7 @@ Load what the task needs, not everything.
 | Weights, headroom to ceilings, add math, portfolio shares | `longview tracker render` (reads `holdings.yaml`) |
 | After-close trip check; alerts-log lines | `longview watch` (fetches the closes, then `tracker watch --append-alerts`) |
 | Levels file agrees with its prose | `longview tracker check` |
+| Arming, pending or changing a name's levels, in `context/levels.yaml` and `context/watch-config.md` together | `longview tracker set SYM ...` (confirm-first; runs the check) |
 | Daily closes and FX rates | `longview quotes fetch` (run by `longview daily`) |
 | The last close and day change of any symbol, tracked or not | `longview quotes fetch SYM [SYM...]` (evidence log only) |
 | Market backdrop: index ETF closes, VIX, 10-year yield, their day moves | `longview daily` (market stage) |
