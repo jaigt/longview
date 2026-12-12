@@ -5,5 +5,5 @@
 #   main:
 #     - {symbol: AAA, shares: 10, cost_basis: 42.50}   # cost_basis is per share
 #     - {symbol: IDX1, shares: 40, role: core}          # index ballast: no ceilings, no trip logic
-#     - {symbol: MMF, shares: 2500}                     # a cash equivalent: shares = dollars
+#     - {symbol: MMF, shares: 2500}                     # a cash equivalent: real share count (quoted; $1 a share if no quote)
 sleeves: {}

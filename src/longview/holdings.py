@@ -3,11 +3,11 @@
     sleeves:
       core:
         - {symbol: AAA, shares: 10, cost_basis: 20.00}   # cost_basis is per share
-        - {symbol: MMF, shares: 500}                     # a cash-equivalent symbol: shares = dollars
+        - {symbol: MMF, shares: 500}                     # a cash-equivalent symbol: real share count
         - {symbol: IDX1, shares: 40, role: core}         # optional role: core | active (see resolve_role)
 
 Market value is shares x the quote's last price (falling back to prev_close, then cost basis;
-cash-equivalents default to $1/share). Returns {sleeve: {"invested", "cash", "total",
+cash-equivalents default to $1/share when no quote exists, e.g. a money-market fund). Returns {sleeve: {"invested", "cash", "total",
 "names": {SYM: {qty, mv, avg, day_pnl, open_pnl, role}}}}. Only the sleeve's cash_equivalents are cash.
 """
 from __future__ import annotations

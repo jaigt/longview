@@ -519,7 +519,7 @@ def check_config(ws: Workspace, levels: dict) -> List[str]:
     md = ws.prose_path.read_text()
     problems: List[str] = []
     sections: Dict[str, str] = {}
-    for m in re.finditer(r"^### ([A-Z.]+)\b[^\n]*\n(.*?)(?=^### |^## |\Z)", md, re.S | re.M):
+    for m in re.finditer(r"^### ([A-Z0-9][A-Z0-9.\-]*)\b[^\n]*\n(.*?)(?=^### |^## |\Z)", md, re.S | re.M):
         sections[m.group(1)] = m.group(2)
     alias: Dict[str, str] = ws.cfg.aliases
     for sym, n in levels["names"].items():
@@ -541,7 +541,7 @@ def check_config(ws: Workspace, levels: dict) -> List[str]:
     yaml_syms = {alias.get(str(s), str(s)) for s in levels["names"]}
     active_md = re.search(r"^## Active\n(.*?)^## ", md, re.S | re.M)
     if active_md:
-        for m in re.finditer(r"^### ([A-Z.]+)\b", active_md.group(1), re.M):
+        for m in re.finditer(r"^### ([A-Z0-9][A-Z0-9.\-]*)\b", active_md.group(1), re.M):
             if m.group(1) not in yaml_syms:
                 problems.append(f"{m.group(1)}: in {pname} Active but missing from {lname}")
     return problems

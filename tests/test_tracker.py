@@ -327,3 +327,13 @@ def test_symbols_and_clock(ws, run):
     run("render", "--quotes", q, "--date", "2026-03-02", "--commit")
     _, out = run("clock", "AAA|starter", "--set", "2", "--since", "2026-03-01")
     assert "AAA|starter: trip 2/3 since 2026-03-01" in out
+
+
+def test_check_config_accepts_hyphenated_tickers(ws):
+    levels = (ws / "levels.yaml").read_text()
+    (ws / "levels.yaml").write_text(levels.replace("  BBB:", "  BRK-B:", 1))
+    (ws / "prose.md").write_text((ws / "prose.md").read_text().replace("### BBB", "### BRK-B"))
+    from longview.tracker import Workspace, check_config
+    from longview.config import load_config
+    w = Workspace(load_config(ws))
+    assert not [p for p in check_config(w, w.load_levels()) if "BRK-B" in p]

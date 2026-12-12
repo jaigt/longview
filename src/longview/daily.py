@@ -236,7 +236,8 @@ class DailyRun:
             raise StageFailed("no close for " + "; ".join(f"{s}: {why}" for s, why in sorted(res["failures"].items())))
         self.quotes = T.load_quotes([str(path)], [])
         self.home, self.fx = _quote_extras([str(path)])
-        return f"{len(res['detail'])} closes for the {self.session} session ({self.provider.name}) → {self.rel(path)}"
+        warn = "".join(f"; warning: {w}" for w in res.get("warnings", []))
+        return f"{len(res['detail'])} closes for the {self.session} session ({self.provider.name}) → {self.rel(path)}{warn}"
 
     def stage_market(self) -> str:
         from .data import market as M

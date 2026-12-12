@@ -51,7 +51,7 @@ class Workspace:
         with open(self.state_path, "w") as f:
             json.dump(state, f, indent=1, sort_keys=True)
 
-    ALERT_RE = re.compile(r"^- (\d{4}-\d{2}-\d{2}) — ([A-Z./]+) \$?([\d,\.]+) reached ≤\s*\**(?:C?\$)?([\d,\.]+)")
+    ALERT_RE = re.compile(r"^- (\d{4}-\d{2}-\d{2}) — ([A-Z0-9./\-]+) \$?([\d,\.]+) reached ≤\s*\**(?:C?\$)?([\d,\.]+)")
 
     def parse_alerts(self) -> List[dict]:
         if not self.alerts_log.exists():

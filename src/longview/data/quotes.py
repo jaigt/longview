@@ -4,6 +4,10 @@ Symbols: active names in the levels file plus holdings symbols that are not cash
 name with `spot_from: {home, fx}` is priced from its home listing and an FX rate, so those two are
 fetched instead of its own line.
 
+Cash equivalents held in holdings are quoted too, so a T-bill ETF is valued at its price rather than
+$1 a share. They are not tracker symbols: a failed fetch is a warning (the holding falls back to $1
+a share), never a failure, and a cash symbol with a levels entry is just a tracker symbol.
+
 Session date S: `--date` if given, else the latest completed session among the tracker's own
 symbols. Each tracker symbol needs a completed bar dated exactly S; a home listing or FX rate may
 come from the latest bar on or before S (within MAX_LAG_DAYS) and its date is recorded and printed.
@@ -15,7 +19,8 @@ session's day move; it is recorded as evidence like the close.
 The file written, state/quotes/quotes-S.json, is read by `tracker render|watch --quotes`:
     {"date", "provider", "fetched_at", "quotes": {SYM: close}, "prev_close": {SYM: close},
      "home": {SYM: close}, "fx": {PAIR: rate},
-     "detail": {SYM: {bar_date, close, role, evidence, note}}, "failures": {SYM: reason}}
+     "detail": {SYM: {bar_date, close, role, evidence, note}}, "failures": {SYM: reason},
+     "warnings": [str]}   # cash-equivalent quotes that could not be fetched
 """
 from __future__ import annotations
 
@@ -64,6 +69,20 @@ def needed_symbols(cfg: Config, levels: dict) -> Tuple[List[str], Dict[str, List
     return syms, home, fx
 
 
+def cash_symbols(cfg: Config, tracker_syms: List[str]) -> List[str]:
+    """Cash-equivalent symbols in holdings that the tracker does not already follow."""
+    out: List[str] = []
+    if cfg.holdings_path and cfg.holdings_path.exists():
+        data = yaml.safe_load(cfg.holdings_path.read_text()) or {}
+        for key, entries in (data.get("sleeves") or {}).items():
+            sl = cfg.sleeves.get(key)
+            for e in entries or []:
+                s = str(e["symbol"]).upper().replace("/", ".")
+                if sl is not None and s in sl.cash_equivalents and s not in tracker_syms and s not in out:
+                    out.append(s)
+    return out
+
+
 def _today() -> dt.date:
     return dt.date.today()
 
@@ -84,11 +103,11 @@ def fetch_quotes(cfg: Config, levels: dict, provider: PriceProvider, log: Eviden
     req: Dict[str, dict] = {}
 
     def get(sym: str, provider_sym: str) -> None:
-        req[sym] = provider.request(provider_sym, start, end)
         try:
             bars[sym] = provider.daily_bars(provider_sym, start, end)
         except ProviderError as e:
             failures[sym] = str(e)
+        req[sym] = provider.request(provider_sym, start, end)  # after the fetch: records the spelling that answered
 
     for s in syms:
         get(s, s)
@@ -96,6 +115,9 @@ def fetch_quotes(cfg: Config, levels: dict, provider: PriceProvider, log: Eviden
         get(h, h)
     for pair in fx:
         get(pair, provider.fx_symbol(pair))
+    cash = [c for c in cash_symbols(cfg, syms) if c not in home and c not in fx]
+    for c in cash:
+        get(c, c)
 
     # session date
     if date:
@@ -107,7 +129,8 @@ def fetch_quotes(cfg: Config, levels: dict, provider: PriceProvider, log: Eviden
 
     out = {"date": session.isoformat(), "provider": provider.name,
            "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-           "quotes": {}, "prev_close": {}, "home": {}, "fx": {}, "detail": {}, "failures": failures}
+           "quotes": {}, "prev_close": {}, "home": {}, "fx": {}, "detail": {}, "failures": failures,
+           "warnings": []}
 
     def accept(sym: str, bar: Bar, role: str, section: str, note: Optional[str] = None) -> None:
         field = "fx_rate" if role == "fx" else "close"
@@ -135,6 +158,14 @@ def fetch_quotes(cfg: Config, levels: dict, provider: PriceProvider, log: Eviden
             last = _latest(bars[s], session)
             failures[s] = (f"no completed regular-session bar dated {session}"
                            + (f" (latest is {last.date})" if last else " (no bars in the lookback window)"))
+
+    for c in cash:
+        b = _latest(bars[c], session) if c in bars else None
+        if b is None or (session - b.date).days > MAX_LAG_DAYS:
+            why = failures.pop(c, None) or f"no completed bar within {MAX_LAG_DAYS} days before {session}"
+            out["warnings"].append(f"{c} (cash equivalent): {why}; valued at $1.00 a share")
+            continue
+        accept(c, b, "cash", "quotes", f"bar dated {b.date}, no session on {session}" if b.date != session else None)
 
     for sym, role, section, users in ([(h, "home", "home", home[h]) for h in home]
                                       + [(p, "fx", "fx", fx[p]) for p in fx]):
@@ -173,12 +204,12 @@ def fetch_symbols(symbols: List[str], provider: PriceProvider, log: EvidenceLog,
         sym = raw.upper().replace("/", ".")
         if sym in out["rows"] or sym in out["failures"]:
             continue
-        req = provider.request(sym, start, end)
         try:
             bars = provider.daily_bars(sym, start, end)
         except ProviderError as e:
             out["failures"][sym] = str(e)
             continue
+        req = provider.request(sym, start, end)
         if date:
             b = next((x for x in bars if x.date == date), None)
             if b is None or not b.complete:
@@ -245,5 +276,7 @@ def render_quotes(result: dict, path: Path, root: Path) -> str:
         lines.append(f"FAILED ({len(result['failures'])}) — no value written for these:")
         for sym, why in sorted(result["failures"].items()):
             lines.append(f"  {sym}: {why}")
+    for w in result.get("warnings", []):
+        lines.append(f"warning: {w}")
     lines.append(f"next: longview tracker render --quotes {shown}")
     return "\n".join(lines) + "\n"

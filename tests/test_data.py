@@ -299,3 +299,92 @@ def test_filings_default_symbols_come_from_the_workspace(data_ws, cli):
     for s in ("AAA", "BBB", "CCC", "ZZZ"):
         assert f"{s} is not in SEC's ticker map" in out
     assert "MMF" not in out and code == 0
+
+
+# ---------------------------------------------------------------- share-class tickers
+def _stub_yf_by_symbol(monkeypatch, known):
+    asked = []
+
+    class Ticker:
+        def __init__(self, sym):
+            self.sym = sym
+            self.history_metadata = {}
+            self.splits = _Splits([])
+
+        def history(self, **kw):
+            asked.append(self.sym)
+            return _Frame(known.get(self.sym, []))
+
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=Ticker))
+    return asked
+
+
+def test_yfinance_retries_a_share_class_dot_as_a_hyphen_only_after_no_data(monkeypatch):
+    from zoneinfo import ZoneInfo
+    from longview.data.prices import ProviderError, YFinanceProvider
+    ny = ZoneInfo("America/New_York")
+    rows = [(dt.datetime(2026, 3, 3, tzinfo=ny), 400.0)]
+    asked = _stub_yf_by_symbol(monkeypatch, {"BRK-B": rows, "CSU.TO": rows})
+    p = YFinanceProvider(now=lambda: dt.datetime(2026, 3, 10, tzinfo=ny))
+    start, end = dt.date(2026, 3, 1), dt.date(2026, 3, 4)
+    assert p.daily_bars("BRK.B", start, end)[0].close == 400.0
+    assert asked == ["BRK.B", "BRK-B"]
+    assert p.request("BRK.B")["symbol"] == "BRK.B" and p.request("BRK.B")["requested_symbol"] == "BRK-B"
+    asked.clear()
+    assert p.daily_bars("CSU.TO", start, end)[0].close == 400.0
+    assert asked == ["CSU.TO"] and "requested_symbol" not in p.request("CSU.TO")
+    asked.clear()
+    with pytest.raises(ProviderError, match="RR.L"):          # a foreign listing with no data keeps its own error
+        p.daily_bars("RR.L", start, end)
+
+
+def test_quotes_for_a_share_class_stay_keyed_by_the_workspace_spelling(data_ws, cli, monkeypatch):
+    ws, provider, _ = data_ws
+    (ws / "holdings.yaml").write_text((ws / "holdings.yaml").read_text() + "    - {symbol: BRK.B, shares: 2}\n")
+    from longview.data import prices, quotes
+    from longview.data.prices import YFinanceProvider
+    yf = YFinanceProvider(now=lambda: dt.datetime(2026, 3, 10, tzinfo=dt.timezone.utc))
+    real = {s: [(dt.datetime.fromisoformat(d + "T00:00:00+00:00"), b.close) for b in v for d in [b.date.isoformat()]]
+            for s, v in _provider().bars.items()}
+    real["BRK-B"] = [(dt.datetime(2026, 3, 4, tzinfo=dt.timezone.utc), 480.0)]
+    _stub_yf_by_symbol(monkeypatch, real)
+    monkeypatch.setitem(prices.PROVIDERS, "fake", lambda: yf)
+    monkeypatch.setattr(quotes, "_today", lambda: dt.date(2026, 3, 4))
+    cli("quotes", "fetch", "--date", "2026-03-04")
+    data = json.loads((ws / "state" / "quotes" / "quotes-2026-03-04.json").read_text())
+    assert data["quotes"]["BRK.B"] == 480.0 and "BRK-B" not in data["quotes"]
+    ev = [e for e in evidence(ws) if e["symbol"] == "BRK.B"]
+    assert ev and ev[0]["request"]["requested_symbol"] == "BRK-B"
+
+
+# ---------------------------------------------------------------- cash equivalents
+def test_cash_equivalent_is_quoted_and_valued_at_its_price(data_ws, cli, monkeypatch, run):
+    ws = data_ws[0]
+    _use(monkeypatch, _provider(MMF=bars(dict(zip(DAYS, [100.0, 100.5, 100.55])))))
+    code, out, _ = cli("quotes", "fetch")
+    assert code == 0 and "warning" not in out
+    path = ws / "state" / "quotes" / "quotes-2026-03-04.json"
+    data = json.loads(path.read_text())
+    assert data["quotes"]["MMF"] == 100.55 and data["detail"]["MMF"]["role"] == "cash"
+    assert data["failures"] == {} and data["warnings"] == []
+    code, out = run("render", "--quotes", str(path), "--date", "2026-03-04", "--json", str(ws / "o.json"))
+    assert code == 0 and "MMF" not in json.loads((ws / "o.json").read_text())["rows"]
+    from longview.config import load_config
+    from longview.holdings import load_holdings
+    from longview.tracker import load_quotes
+    h = load_holdings(ws / "holdings.yaml", load_config(ws), load_quotes([str(path)], []))
+    assert h["core"]["cash"] == pytest.approx(50 * 100.55)
+
+
+def test_cash_equivalent_without_a_quote_falls_back_to_one_dollar_with_a_warning(data_ws, cli, monkeypatch):
+    ws = data_ws[0]
+    _use(monkeypatch, _provider())          # no MMF bars
+    code, out, _ = cli("quotes", "fetch")
+    assert code == 0
+    data = json.loads((ws / "state" / "quotes" / "quotes-2026-03-04.json").read_text())
+    assert "MMF" not in data["quotes"] and data["failures"] == {}
+    assert len(data["warnings"]) == 1 and "MMF" in data["warnings"][0] and "$1.00 a share" in data["warnings"][0]
+    assert out.count("warning:") == 1
+    from longview.config import load_config
+    from longview.holdings import load_holdings
+    assert load_holdings(ws / "holdings.yaml", load_config(ws), {})["core"]["cash"] == 50.0

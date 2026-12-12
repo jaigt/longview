@@ -62,7 +62,8 @@ def run_watch(args) -> int:
             stages["quotes"] = "failed: no close for " + "; ".join(
                 f"{s}: {why}" for s, why in sorted(res["failures"].items()))
         else:
-            stages["quotes"] = f"ok: {len(res['detail'])} closes for {session}"
+            stages["quotes"] = (f"ok: {len(res['detail'])} closes for {session}"
+                                + "".join(f"; warning: {w}" for w in res.get("warnings", [])))
     except Exception as e:  # provider missing, network down: reported by stage, never filled in
         res, path = None, None
         failed.append("quotes")

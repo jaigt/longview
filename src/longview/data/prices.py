@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import re
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional
 
@@ -67,8 +68,13 @@ class YFinanceProvider(PriceProvider):
     name = "yfinance"
     SETTLE = dt.timedelta(minutes=20)
 
+    # Brokers write share classes as BRK.B; Yahoo wants BRK-B. A dot is also how Yahoo spells
+    # foreign listings (CSU.TO, RR.L), so the hyphen form is only a fallback after "no data".
+    _SHARE_CLASS = re.compile(r"^([A-Z]{1,5})\.([A-Z])$")
+
     def __init__(self, now: Optional[Callable[[], dt.datetime]] = None):
         self._now = now or (lambda: dt.datetime.now(dt.timezone.utc))
+        self._resolved: Dict[str, str] = {}
 
     @staticmethod
     def _yf():
@@ -84,6 +90,8 @@ class YFinanceProvider(PriceProvider):
     def request(self, symbol, start=None, end=None):
         r = super().request(symbol, start, end)
         r.update({"interval": "1d", "auto_adjust": False, "prepost": False, "field": "Close"})
+        if self._resolved.get(symbol, symbol) != symbol:
+            r["requested_symbol"] = self._resolved[symbol]
         return r
 
     def _session_end(self, meta: dict) -> Optional[dt.datetime]:
@@ -96,9 +104,24 @@ class YFinanceProvider(PriceProvider):
         return end.to_pydatetime() if hasattr(end, "to_pydatetime") else end
 
     def daily_bars(self, symbol, start, end):
+        try:
+            return self._bars(symbol, symbol, start, end)
+        except ProviderError as first:
+            m = self._SHARE_CLASS.match(symbol)
+            if not m:
+                raise
+            alt = f"{m.group(1)}-{m.group(2)}"
+            try:
+                bars = self._bars(symbol, alt, start, end)
+            except ProviderError:
+                raise first from None
+            self._resolved[symbol] = alt
+            return bars
+
+    def _bars(self, symbol, ask, start, end):
         yf = self._yf()
         try:
-            t = yf.Ticker(symbol)
+            t = yf.Ticker(ask)
             h = t.history(start=start.isoformat(), end=(end + dt.timedelta(days=1)).isoformat(),
                           interval="1d", auto_adjust=False, actions=False, prepost=False)
             meta = getattr(t, "history_metadata", None) or {}
@@ -124,7 +147,7 @@ class YFinanceProvider(PriceProvider):
     def splits(self, symbol):
         yf = self._yf()
         try:
-            s = yf.Ticker(symbol).splits
+            s = yf.Ticker(self._resolved.get(symbol, symbol)).splits
         except Exception as e:
             raise ProviderError(f"{symbol}: yfinance split history error: {e}") from e
         out = []
