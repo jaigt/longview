@@ -1,110 +1,160 @@
 ---
 name: setup
-description: Interviews a new longview user and fills their workspace after `longview init` - accounts and owners (sleeves and portfolios), holdings typed or pasted from a broker export, core versus active positions, the SEC contact, the investing method, a first watchlist with fair values and trip levels agreed one by one, and scheduling. Use it when someone has just run `longview init`, says "set me up", "get started", "import my holdings", "onboard me", or when `longview validate` or the tracker shows an empty workspace. Asks one question at a time and works for someone who has never edited YAML.
+description: Interviews a new longview user and fills their workspace - runs `longview init` if the folder is empty, then accounts and owners (sleeves and portfolios), holdings read from a connected broker tool, typed, or pasted from an export, core versus active positions, the SEC contact, the investing method, a first watchlist with fair values and trip levels confirmed in one table, and scheduling. Use it when someone says "set me up", "get started", "import my holdings", "onboard me", has just run `longview init`, or when `longview validate` or the tracker shows an empty workspace. Asks only what the person alone can answer and works for someone who has never edited YAML.
 ---
 
 # Setup
 
 The person may never have edited a config file. You do all the editing; they answer plain questions.
-Ask **one question at a time**, wait for the answer, and show what you are about to write as a short
-table or sentence (not YAML) before writing it. Nothing structural is written until they confirm it. If
-they stop partway, everything confirmed so far is saved in the files, so the next session can resume.
+
+**Ask only for what the person alone knows.** That is five things: which accounts and whose money, the
+SEC contact, which names to watch, the fair values and trip levels (one confirmation for the whole
+table), and the schedule. Ask them one at a time. Everything else you decide from the rules below, write,
+and then show as a short table or sentence (not YAML) with what to say to change it. A question the
+person can only answer "yes" to is not a question: do not ask permission to write a default, to save
+what they just told you, or to run a read-only command.
+
+If they answer "up to you" or "you decide", take the default, say which one you took, and do not ask
+again for the rest of that step. If they stop partway, everything written so far is in the files, so
+the next session can resume.
 
 Never copy account numbers, logins or a broker export file into the workspace. Use plain labels
 ("Brokerage", "Retirement", "Parent's account").
 
 ## 0. Start
 
-Check that the current folder holds `longview.yaml`. If not, offer to run `longview init FOLDER`. Read
-`longview.yaml`, `holdings.yaml` and `context/levels.yaml` to see what is already filled. Then tell the
-person in three sentences what will happen: a few questions about their accounts and holdings, a choice
-about method, a first watchlist, and a test run, with nothing saved without their yes.
+If the current folder has no `longview.yaml`: when the folder is empty, run `longview init` in it and say
+so; when it holds other files, ask before creating a workspace among them. Read `longview.yaml`,
+`holdings.yaml` and `context/levels.yaml` to see what is already filled, and skip the steps that are.
+Then say in two sentences what will happen: a few questions about accounts and names to watch, then a
+test run.
 
 ## 1. Accounts, owners and sleeves
 
-Ask which investment accounts they want covered. For each, ask whose money it is.
+If a connected tool can list their accounts and positions (a broker's MCP server, for example), offer to
+read from it; otherwise ask which investment accounts they want covered. Either way, ask whose money
+each account is unless that is already plain.
 
-Explain once: a **sleeve** is a pool of money sized on its own (usually one account); a **portfolio**
-is one owner's money. Sleeves with different owners are never mixed in one list or one decision.
+A **sleeve** is a pool of money sized on its own (usually one account); a **portfolio** is one owner's
+money. Sleeves with different owners are never mixed in one list or one decision. Say this once, in the
+same message that shows what you wrote.
 
-Propose the `sleeves:` block of `longview.yaml`: a short key and a label per sleeve, its `portfolio`, and
-its cash-equivalent symbols (ask what their cash sits in, such as a money-market fund symbol). Replace
-the placeholder `main` sleeve. Keep the `portfolios:` keys equal to the portfolio names you used, or
-the config will not load. Skip `add_size`, `cash_floor` and `name_cap` unless they say they add in fixed
-amounts; then ask for the amount.
+Write the `sleeves:` block of `longview.yaml`: a short key and a label per sleeve, its `portfolio`, and
+its cash-equivalent symbols (money-market funds and Treasury-bill funds they hold as cash; ask only when
+a holding could be either cash or a bond position). Replace the placeholder `main` sleeve. Keep the
+`portfolios:` keys equal to the portfolio names you used, or the config will not load. Skip `add_size`,
+`cash_floor` and `name_cap` unless they say they add in fixed amounts; then ask for the amount.
 
 ## 2. Holdings
 
-Ask them to type their positions or paste an export from their broker (CSV or copied text). Parse it into
-`holdings.yaml` under the right sleeve: `symbol`, `shares`, `cost_basis` (per share; if the export gives a
-total cost, divide by shares and say so). Cash and money-market lines become the sleeve's cash-equivalent
-symbol with shares equal to dollars. Show the parsed result as a table, list any row you could not parse
-(options, bonds, unknown symbols) and ask how to treat it. Never guess a share count.
+Take positions from the broker tool, or ask them to type them or paste an export (CSV or copied text).
+Write them to `holdings.yaml` under the right sleeve: `symbol`, `shares`, `cost_basis` (per share; if the
+source gives a total cost, divide by shares and say so). Enter every position, cash equivalents
+included, with its real share count; the tracker prices them. Uninvested cash with no symbol is left
+out unless it is material; say how much you left out.
+
+Show the result as one table per sleeve. Stop and ask only about a row you could not parse (options,
+bonds, unknown symbols). Never guess a share count.
 
 ## 3. Core or active
 
-Explain in one or two sentences: **core** positions are index ballast, held for the market's return with
-no fair value, trip levels or size limits; **active** positions are the single names you size by
-conviction, and each gets a quality bucket and ceilings. Mark index funds and broad ETFs `role: core` by
-default and tell them you did; ask about anything unclear (a sector fund, a single-country fund).
+**Core** positions are index ballast, held for the market's return with no fair value, trip levels or
+size limits. **Active** positions are the single names sized by conviction; each gets a quality bucket
+and ceilings.
 
-Every active holding needs an entry in `context/levels.yaml`. Ask its bucket with the framework's two
-questions (is the fair value estimate reliable? does the business compound while you wait?), and add it
-as `type: ADD`, `status: pending` until step 6 gives it levels, with a `### SYM — Name` section under
-`## Pending` in `context/watch-config.md`. The commented example in `context/levels.yaml` shows the shape.
+Mark broad index funds, and diversified factor or region funds, `role: core`. Single stocks are active.
+Give each active holding a bucket from the framework's two questions in
+`context/valuation-framework.md` (is the fair value estimate reliable? does the business compound while
+you wait?) and add it as pending:
+
+```
+longview tracker set SYM --pending --name "Company" --bucket Compounder --type ADD --sleeves KEY --reason "levels come in the watchlist step"
+```
+
+Show one table (symbol, core or active, bucket, one-line reason) and say which rows you were least sure
+of. Ask only about a holding that is neither a fund nor a single business, such as a sector or
+single-country fund.
 
 ## 4. The SEC contact
 
 Explain: the SEC asks every automated program that downloads its filings to identify itself with a name
 and email, so it can reach someone if a program misbehaves. longview sends it only to sec.gov, with
-filing requests; it stays in their own `longview.yaml` (or the `LONGVIEW_SEC_CONTACT` environment
-variable, if they prefer it outside the file). Ask for it and write it as `sec_contact: "Name email"` under `data:` (the commented line is already there). If they decline,
-say what stops working: fundamentals, filings checks, past P/E and the divergence screen.
+filing requests. Ask for it and write it as `sec_contact: "Name email"` under `data:` in `longview.yaml`
+(the commented line is already there). Mention the `LONGVIEW_SEC_CONTACT` environment variable only if
+they hesitate to put an email in the file. If they decline, say what stops working: fundamentals,
+filings checks, past P/E and the divergence screen.
 
 ## 5. The method
 
-Summarize `context/philosophy.md` in five short bullets and the sizing defaults from `longview.yaml`
-(Compounder ceilings 20% normal and 25% hard, Value 8% and 10%, of a sleeve's active positions plus cash;
-a flag when one active position reaches 10% of a portfolio). Ask: keep the default method, or change
-something? If they change it, edit `context/philosophy.md` or `context/valuation-framework.md` with them,
-and keep the framework's sizing table and the `buckets:` ceilings in `longview.yaml` equal.
+Keep the preset the workspace was created with. Summarize `context/philosophy.md` in five short bullets
+and the sizing defaults from `longview.yaml` (Compounder ceilings 20% normal and 25% hard, Value 8% and
+10%, of a sleeve's active positions plus cash; a flag when one active position reaches 10% of a
+portfolio), point out any holding that already breaks a ceiling, and say that the method can be changed
+at any time by asking. Then go on to the watchlist without waiting. If they do ask for a change, edit
+`context/philosophy.md` or `context/valuation-framework.md` with them, and keep the framework's sizing
+table and the `buckets:` ceilings in `longview.yaml` equal.
 
 ## 6. A first watchlist
 
 Ask which names they want watched: their active holdings, and any they want to own at the right price.
-Take them one at a time:
 
-1. Run `longview edgar fundamentals SYM` and `longview valuation history SYM`.
-2. Propose a bucket, a fair value and tiers, with the reasoning in a few lines and every number from that
-   output: for a Compounder, a starter tier at fair and a fat-pitch tier about 10% below (not below prior
-   crisis lows); for Value, a deep discount to mid-cycle value. Say plainly that a first fair value is
-   rough and that the `single-name` skill makes a decision-grade one.
-3. Ask them to confirm, change or skip **each** number. A skipped name stays `pending`.
-4. On a yes, write the `context/levels.yaml` entry (`status: active`, `fair`, `fair_label`, `tiers`; `type`
-   ADD if held, ENTRY if not), its `### SYM — Name` section under `## Active` in `context/watch-config.md`
-   saying ACTIVE and stating each tier and the fair label in dollars, and its `context/watchlist.md` entry
-   (View, What would make me wrong, Monitor) drafted for them to confirm. Then run `longview tracker check`.
+For every name, run `longview edgar fundamentals SYM` and `longview valuation history SYM`. Then put
+all the proposals in **one table**: name, held or watching, bucket, last close, fair value, each tier,
+and the basis in a few words, with every number taken from that output. For a Compounder, a starter
+tier at fair and a fat-pitch tier about 10% below (not below prior crisis lows); for Value, a deep
+discount to mid-cycle value. Below the table, list the names you could not value and the reason for
+each (no EPS in EDGAR, a foreign filer, losses), and flag the two or three numbers you trust least and
+why. Say plainly that a first fair value is rough and that the `single-name` skill makes a
+decision-grade one.
 
-If EDGAR is unavailable, offer to leave every name `pending` and come back once the contact is set. Do not
+Ask once: confirm the table, or name the rows to change or skip. Fair values and tiers are the one
+place a confirmation is required, because they decide what trips. Then, for each confirmed row:
+
+```
+longview tracker set SYM --name "Company" --bucket Compounder --type ADD --sleeves KEY --fair 260 --tier "starter=260" --tier "fat pitch=235" --anchor "24.0x (5-year median trailing P/E) × $10.81 (FY2025 diluted EPS)"
+```
+
+`--type` is ADD if held, ENTRY if not. The command writes `context/levels.yaml` and the name's section
+in `context/watch-config.md` together and checks that they agree. Names skipped or without usable data
+go in with `--pending --reason "..."`. A symbol with no price and no filings is not added; note it under
+"Considered, not included" in `context/watch-config.md`.
+
+Write each armed name's `context/watchlist.md` entry (View, What would make me wrong, Monitor) from the
+same output and tell them the entries are drafts to edit.
+
+If EDGAR is unavailable, leave every name `pending` and say to come back once the contact is set. Do not
 propose a fair value from memory.
 
-## 7. Scheduling
+## 7. Check and show
+
+Run `longview validate` and fix every problem it reports (it names the file and the rule). Then run
+`longview daily --no-commit` and read its tables against what you entered: each sleeve's cash and total
+should match the broker's figures to within a day's move. Fix what does not match before showing
+anything. Show the result: what the tracker sees, any trip, any failed fetch.
+
+## 8. Scheduling
 
 Two jobs need no model and run from the machine's own scheduler (launchd on a Mac, systemd or cron on
-Linux): `longview daily` on weekday mornings and `longview watch` after the close. Ask what time they
-want the morning run, then run `longview schedule install --morning HH:MM` and show what it prints. It
-only prints the files; the person adds `--write` and runs the load command themselves. Never load,
-start or edit a schedule for them. If they use Claude Code and want the brief written unattended,
-`--agent claude` adds a headless morning-brief run after the daily; `longview schedule permissions`
-shows the narrow permission rules it runs under. The scheduler needs a stable `longview` (installed
-with `uv tool install`, as in the README); if `schedule install` says so, point them there.
+Linux): `longview daily` on weekday mornings and `longview watch` after the close. Ask whether they want
+them and at what local time for the morning run. On a yes, do all of it:
+
+1. The scheduler needs a `longview` that stays put when the plugin updates. If `command -v longview`
+   points into a plugin folder or finds nothing, run the README's
+   `uv tool install "longview[yfinance] @ git+https://github.com/jaigt/longview"`.
+2. Run `longview schedule install --morning HH:MM --load`. It writes the job files, loads them, and
+   prints the commands that remove them. Pass the installed copy with `--longview PATH` if the plugin's
+   copy is still first on PATH.
+3. Tell them what is now scheduled, at what times, and repeat the removal commands.
+
+If they use Claude Code and want the brief written unattended, add `--agent claude`: a headless
+morning-brief run after the daily. `longview schedule permissions` shows the narrow permission rules it
+runs under; show them before installing with it.
 
 On a harness with its own scheduled tasks (Cowork, the Claude desktop app), a scheduled task can run the
 morning-brief skill instead. The weekly screens are run on request or as a scheduled task of the
 harness. Do not invent steps for a harness.
 
-## 8. Check and show
+## 9. Finish
 
-Run `longview validate` and fix every problem it reports (it names the file and the rule). Then run
-`longview daily --no-commit` and show the result: what the tracker sees, any trip, any failed fetch. End
-with a short list of what was set up, what was skipped, and what to do next.
+End with a short list: what was set up, what is pending and why, and what to do next (the morning brief,
+then `single-name` on the pending holdings).

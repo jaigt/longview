@@ -104,10 +104,11 @@ you (see `adapters/cowork/CHECKLIST.md`).
    ```
    mkdir ~/investing && cd ~/investing && claude
    ```
-3. Type `/longview:setup`. It runs `longview init`, then asks one question at a time: your accounts,
-   your holdings (type them or paste a broker export), which positions are index ballast, the contact
-   string the SEC asks for, and the names you want watched. For a first run you can give one account,
-   a few holdings and one name, and skip the rest.
+3. Type `/longview:setup`. It runs `longview init`, then asks only what it cannot work out: your
+   accounts and whose money each is, your holdings (read from a connected broker tool, typed, or pasted
+   from an export), the contact string the SEC asks for, and the names you want watched. It proposes
+   fair values and trip levels for those names in one table for you to confirm. For a first run you can
+   give one account, a few holdings and one name, and skip the rest.
 4. Type `/longview:morning-brief`. The agent runs `longview daily` (prices, the tracker, filings, the
    charts and the working record), writes the read, and runs `longview validate --brief` until the
    brief passes.
@@ -125,6 +126,7 @@ you (see `adapters/cowork/CHECKLIST.md`).
 | `longview status` | One line: last daily run and its result, reviews due, alerts not yet in a brief |
 | `longview quotes fetch [SYM ...]` | Closes for the tracker's names, or for any symbols you name (recorded as evidence only) |
 | `longview tracker render\|watch\|check\|symbols\|clock` | The margin-of-safety tracker: distances to trip levels, trip clocks, sizing headroom |
+| `longview tracker set SYM ...` | Arm, change or park one watched name: writes `context/levels.yaml` and its `context/watch-config.md` section together |
 | `longview edgar fundamentals SYM` / `edgar filings` | Ten-plus years of annual fundamentals from SEC XBRL; recent material filings |
 | `longview valuation pe-at SYM --date D` / `valuation history SYM` | Trailing P/E with the EPS known at each date; today's P/E as a percentile of its own history |
 | `longview screen divergence [SYM ...]` | Price change against trailing-EPS change over the same span, classified |
@@ -141,13 +143,14 @@ mornings, and `longview watch` after the US close. From inside your workspace:
 
 ```
 longview schedule install                       # prints the files it would write; changes nothing
-longview schedule install --morning 07:00 --write
+longview schedule install --morning 07:00 --load
 ```
 
 It writes launchd agents on a Mac (`~/Library/LaunchAgents`), systemd user timers on Linux
-(`~/.config/systemd/user`), or a crontab fragment (`--platform cron`), and prints the command that
-loads them. It never loads, starts or edits a schedule itself: you run the printed `launchctl
-bootstrap ...` or `systemctl --user enable --now ...` line, and the matching line to remove it later.
+(`~/.config/systemd/user`), or a crontab fragment (`--platform cron`). `--load` then loads them with
+`launchctl` or `systemctl --user`, replacing a schedule already loaded, and prints the lines that
+remove it. With `--write` instead it only writes the files and prints the load commands for you to
+run. It never edits your crontab: for cron, paste the lines from the file it writes.
 
 - **Time zones.** `--morning` is your local time. `--watch` (default 16:30) is in `--market-tz`
   (default America/New_York) and is converted to your local time and weekdays when you install. If
@@ -169,7 +172,7 @@ bootstrap ...` or `systemctl --user enable --now ...` line, and the matching lin
 unfinished shows up as a failure:
 
 ```
-longview schedule install --morning 07:00 --agent claude --write
+longview schedule install --morning 07:00 --agent claude --load
 ```
 
 The run never bypasses permission checks. It uses `--permission-mode dontAsk`, which denies any tool
