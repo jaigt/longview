@@ -3,8 +3,9 @@
     schedule run JOB      run one job now, the way a timer would: a per-workspace lock, a dated log
                           under <state_dir>/logs/, a line in runs.jsonl and a desktop notice on failure
     schedule install      render launchd, systemd or cron files from adapters/schedule/ and print the
-                          commands that load them; it writes files only with --write and never loads,
-                          starts or edits a schedule itself
+                          commands that load them; it writes files only with --write and loads them
+                          only with --load (launchd and systemd; never cron, whose crontab is the
+                          person's own)
 
 Jobs:
     daily   `longview daily` (model-free)
@@ -308,7 +309,8 @@ def plan(root: Path, platform: str, *, longview: str, morning: Optional[str], wa
          market_tz: str = MARKET_TZ, agent: Optional[str] = None, web: bool = False,
          dest: Optional[Path] = None, path_env: Optional[str] = None, local_tz=None,
          on: Optional[dt.date] = None) -> dict:
-    """{files: {path: text}, load: [commands], unload: [commands], notes: [lines]} for one workspace."""
+    """{files, load: [commands], unload: [commands], notes: [lines], steps: [(name, [(argv, tolerate)])]}
+    for one workspace; `steps` is what --load runs, per job (empty for cron)."""
     cfg = load_config(root)
     assert cfg.state_dir is not None
     root = cfg.root
@@ -339,6 +341,7 @@ def plan(root: Path, platform: str, *, longview: str, morning: Optional[str], wa
     files: Dict[Path, str] = {}
     load: List[str] = []
     unload: List[str] = []
+    steps: List[Tuple[str, List[Tuple[List[str], bool]]]] = []
     if platform == "launchd":
         dest = dest or Path.home() / "Library" / "LaunchAgents"
         tpl = (tdir / "launchd" / "job.plist").read_text()
@@ -352,6 +355,9 @@ def plan(root: Path, platform: str, *, longview: str, morning: Optional[str], wa
                 "PROGRAM_ARGUMENTS": "\n".join(f"    <string>{escape(a)}</string>" for a in args_for(job)),
                 "PATH": escape(path_env), "CALENDAR": cal, "LOG_DIR": escape(str(logs))})
             load.append(f"launchctl bootstrap gui/$(id -u) {shlex.quote(str(unit))}")
+            domain = f"gui/{os.getuid()}"
+            steps.append((label, [(["launchctl", "bootout", f"{domain}/{label}"], True),
+                                  (["launchctl", "bootstrap", domain, str(unit)], False)]))
             unload.append(f"launchctl bootout gui/$(id -u)/{label} && rm {shlex.quote(str(unit))}")
         notes.append(f"launchd's own output goes to {logs}/launchd-JOB.log; each run's log is {logs}/DATE-JOB.log")
     elif platform == "systemd":
@@ -369,6 +375,8 @@ def plan(root: Path, platform: str, *, longview: str, morning: Optional[str], wa
             files[dest / f"{name}.service"] = _render(svc, vals)
             files[dest / f"{name}.timer"] = _render(tmr, vals)
             load.append(f"systemctl --user daemon-reload && systemctl --user enable --now {name}.timer")
+            steps.append((f"{name}.timer", [(["systemctl", "--user", "daemon-reload"], False),
+                                            (["systemctl", "--user", "enable", "--now", f"{name}.timer"], False)]))
             unload.append(f"systemctl --user disable --now {name}.timer && rm {shlex.quote(str(dest / name))}.service "
                           f"{shlex.quote(str(dest / name))}.timer")
         notes.append("user timers run only while you are logged in unless you run `loginctl enable-linger` once")
@@ -394,7 +402,32 @@ def plan(root: Path, platform: str, *, longview: str, morning: Optional[str], wa
     if agent:
         notes.append("the morning agent run uses `dontAsk` mode with the allow and deny rules printed by "
                      "`longview schedule permissions`; your own Claude Code allow rules apply to it too")
-    return {"files": files, "load": load, "unload": unload, "notes": notes}
+    return {"files": files, "load": load, "unload": unload, "notes": notes, "steps": steps}
+
+
+def _run_tool(argv: List[str]) -> Tuple[int, str]:
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        return r.returncode, r.stderr.strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, str(e)
+
+
+def load_jobs(steps) -> bool:
+    """Run each job's load commands; print one line per job and any stderr. True when every job loaded."""
+    ok = True
+    for name, cmds in steps:
+        for argv, tolerate in cmds:
+            code, err = _run_tool(argv)
+            if code != 0 and not tolerate:
+                print(f"NOT loaded: {name}: {shlex.join(argv)} exited {code}", file=sys.stderr)
+                if err:
+                    print(err, file=sys.stderr)
+                ok = False
+                break
+        else:
+            print(f"loaded {name}")
+    return ok
 
 
 def _systemd_quote(a: str) -> str:
@@ -413,8 +446,8 @@ def detect_platform() -> str:
 
 # ----------------------------------------------------------------------------- CLI
 def add_commands(top, ws_help: str) -> None:
-    sp = top.add_parser("schedule", help="unattended runs: `schedule install` writes timer files you load "
-                        "yourself; `schedule run` is what they call")
+    sp = top.add_parser("schedule", help="unattended runs: `schedule install` writes timer files (--load "
+                        "also loads them); `schedule run` is what they call")
     sp.add_argument("--workspace", help=ws_help)
     sub = sp.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="run one job now with the workspace lock, a log and a failure notice")
@@ -423,7 +456,7 @@ def add_commands(top, ws_help: str) -> None:
     r.add_argument("--agent", help="brief: the agent command to run headless (default: claude)")
     r.add_argument("--web", action="store_true", help="brief: allow WebSearch and WebFetch in the agent run")
     i = sub.add_parser("install", help="render launchd, systemd or cron files and print how to load them; "
-                       "writes only with --write and never loads anything")
+                       "writes only with --write, loads only with --load")
     i.add_argument("--workspace", default=argparse_suppress(), help=ws_help)
     i.add_argument("--platform", choices=["auto", "launchd", "systemd", "cron"], default="auto")
     i.add_argument("--morning", default="07:00", help="local time for the morning run, HH:MM (default 07:00); "
@@ -438,6 +471,8 @@ def add_commands(top, ws_help: str) -> None:
                    "(default: the one on PATH, if it is a stable install)")
     i.add_argument("--dest", help="write the files here instead of the platform's folder")
     i.add_argument("--write", action="store_true", help="write the files (default: print them only)")
+    i.add_argument("--load", action="store_true", help="write the files, then load them with launchctl or "
+                   "systemctl --user, replacing a job already loaded (implies --write; not for cron)")
     sub.add_parser("permissions", help="print the permission rules the headless agent run uses")
     sp.set_defaults(run=run_schedule)
 
@@ -466,6 +501,13 @@ def run_schedule(args) -> int:
         print(f"longview schedule run {args.job}: {'ok' if code == 0 else 'FAILED'} (log under state/logs/)")
         return code
     platform = detect_platform() if args.platform == "auto" else args.platform
+    if args.load and platform == "cron":
+        raise ConfigError("--load does not edit your crontab. Run `longview schedule install --write`, then "
+                          "`crontab -e` and paste the lines from the longview.crontab it wrote")
+    if args.load and platform == "systemd" and args.dest:
+        raise ConfigError("--load with --dest: systemctl --user only finds units in its own folders. "
+                          "Drop --dest, or use --write and load them yourself")
+    args.write = args.write or args.load
     agent = args.agent
     if agent and Path(agent).name != "claude":
         raise ConfigError("--agent: only `claude` is supported for the headless morning brief")
@@ -480,12 +522,17 @@ def run_schedule(args) -> int:
             print(f"wrote {path}")
         else:
             print(f"--- {path} (not written; add --write)\n{text}")
-    print(f"\n{platform}: nothing is loaded until you run, yourself:")
-    for c in p["load"]:
-        print(f"  {c}")
+    loaded = True
+    if args.load:
+        print(f"\n{platform}: loading")
+        loaded = load_jobs(p["steps"])
+    else:
+        print(f"\n{platform}: nothing is loaded until you run, yourself (or re-run with --load):")
+        for c in p["load"]:
+            print(f"  {c}")
     print("to remove it later:")
     for c in p["unload"]:
         print(f"  {c}")
     for n in p["notes"]:
         print(f"note: {n}")
-    return 0
+    return 0 if loaded else 1

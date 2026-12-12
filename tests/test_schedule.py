@@ -156,3 +156,79 @@ def test_status_shows_a_failed_scheduled_job(ws, capsys):
     main(["status", "--workspace", str(ws), "--date", "2026-03-02"])
     out = capsys.readouterr().out
     assert "scheduled-watch 2026-03-02 FAILED at watch (log state/logs/2026-03-02-watch.log)" in out
+
+
+# ---------------------------------------------------------------- install --load
+@pytest.fixture
+def tools(monkeypatch):
+    calls, codes = [], {}
+
+    def fake(argv):
+        calls.append(argv)
+        for key, (code, err) in codes.items():
+            if key in argv:
+                return code, err
+        return 0, ""
+    monkeypatch.setattr(S, "_run_tool", fake)
+    return calls, codes
+
+
+def _install(ws, tmp_path, platform, *extra):
+    return main(["schedule", "install", "--workspace", str(ws), "--platform", platform, "--dest",
+                 str(tmp_path / "units"), "--longview", "/opt/lv/bin/longview", "--load", *extra])
+
+
+def test_load_launchd_boots_out_then_bootstraps_each_job(ws, tmp_path, tools, capsys):
+    calls, _ = tools
+    assert _install(ws, tmp_path, "launchd") == 0
+    out = capsys.readouterr().out
+    uid = f"gui/{S.os.getuid()}"
+    units = sorted((tmp_path / "units").glob("*.plist"))
+    assert len(units) == 2
+    expected = []
+    for u in units:
+        label = u.stem
+        expected += [["launchctl", "bootout", f"{uid}/{label}"], ["launchctl", "bootstrap", uid, str(u)]]
+    assert calls == expected
+    assert out.count("loaded longview.") == 2 and "run, yourself" not in out and "to remove it later" in out
+
+
+def test_load_launchd_rerun_ignores_a_job_that_is_not_loaded(ws, tmp_path, tools, capsys):
+    calls, codes = tools
+    codes["bootout"] = (3, "Boot-out failed: 3: No such process")
+    assert _install(ws, tmp_path, "launchd") == 0
+    assert [c[1] for c in calls] == ["bootout", "bootstrap"] * 2
+
+
+def test_load_failure_prints_stderr_exits_nonzero_and_keeps_the_files(ws, tmp_path, tools, capsys):
+    calls, codes = tools
+    codes["bootstrap"] = (5, "Bootstrap failed: 5: Input/output error")
+    assert _install(ws, tmp_path, "launchd") == 1
+    cap = capsys.readouterr()
+    assert "Bootstrap failed: 5: Input/output error" in cap.err and "NOT loaded" in cap.err
+    assert len(list((tmp_path / "units").glob("*.plist"))) == 2
+
+
+def test_load_systemd_reloads_and_enables_the_timers(ws, tmp_path, tools, capsys, monkeypatch):
+    calls, _ = tools
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert main(["schedule", "--workspace", str(ws), "install", "--platform", "systemd",
+                 "--longview", "/usr/local/bin/longview", "--load"]) == 0
+    timers = sorted(p.name for p in (tmp_path / ".config/systemd/user").glob("*.timer"))
+    assert len(timers) == 2
+    assert calls == [c for t in timers for c in (["systemctl", "--user", "daemon-reload"],
+                                                 ["systemctl", "--user", "enable", "--now", t])]
+
+
+def test_load_refuses_cron_and_touches_nothing(ws, tmp_path, tools, capsys):
+    calls, _ = tools
+    assert _install(ws, tmp_path, "cron") != 0
+    assert "crontab -e" in capsys.readouterr().err
+    assert calls == [] and not (tmp_path / "units").exists()
+
+
+def test_load_refuses_a_systemd_folder_systemctl_will_not_search(ws, tmp_path, tools, capsys):
+    calls, _ = tools
+    assert _install(ws, tmp_path, "systemd") == 2
+    assert "--load with --dest" in capsys.readouterr().err
+    assert calls == [] and not (tmp_path / "units").exists()
