@@ -45,7 +45,7 @@ portfolios:
     concentration_level: 0.10  # flag an active position at or above 10% of the portfolio total
     # active_target: 0.60      # optional: flag when active positions exceed 60% of the portfolio
 data:
-  price_provider: yfinance     # install with: pip install 'longview[yfinance]'
+  price_provider: yfinance     # needs the yfinance extra (the README's install commands include it)
   # SEC EDGAR asks every client to identify itself. Put your own name and email here, or set
   # LONGVIEW_SEC_CONTACT instead of keeping it in this file.
   # sec_contact: "Your Name you@example.com"

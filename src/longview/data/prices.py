@@ -76,7 +76,9 @@ class YFinanceProvider(PriceProvider):
             import yfinance  # noqa: WPS433 (lazy on purpose)
         except ImportError as e:
             raise ProviderUnavailable("the yfinance price provider needs the yfinance package: "
-                                      "pip install 'longview[yfinance]' (or uv sync --extra yfinance)") from e
+                                      "reinstall with the extra, e.g. uv tool install --force "
+                                      "\"longview[yfinance] @ git+https://github.com/jaigt/longview\" "
+                                      "(in a clone: uv sync --extra yfinance)") from e
         return yfinance
 
     def request(self, symbol, start=None, end=None):
