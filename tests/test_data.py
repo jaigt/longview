@@ -436,3 +436,26 @@ def test_cash_equivalent_without_a_quote_falls_back_to_one_dollar_with_a_warning
     from longview.config import load_config
     from longview.holdings import load_holdings
     assert load_holdings(ws / "holdings.yaml", load_config(ws), {})["core"]["cash"] == 50.0
+
+
+def test_render_from_a_quotes_file_without_the_cash_equivalent_warns_once(data_ws, cli, monkeypatch, run, tmp_path):
+    ws = data_ws[0]
+    q = tmp_path / "q.json"
+    q.write_text(json.dumps({"quotes": {"AAA": 10.0}}))
+    code, out = run("render", "--quotes", str(q), "--date", "2026-03-04", "--json", str(ws / "o.json"))
+    assert code == 0
+    line = "MMF (cash equivalent, sleeve core): no quote; valued at $1.00 a share"
+    assert json.loads((ws / "o.json").read_text())["warnings"].count(line) == 1, out
+    q.write_text(json.dumps({"quotes": {"AAA": 10.0, "MMF": 100.55}}))
+    code, out = run("render", "--quotes", str(q), "--date", "2026-03-04", "--json", str(ws / "o.json"))
+    assert code == 0 and not any("MMF" in w for w in json.loads((ws / "o.json").read_text())["warnings"])
+
+
+def test_yfinance_logger_is_silenced_without_touching_the_root_logger():
+    import logging
+    pytest.importorskip("yfinance")
+    from longview.data.prices import YFinanceProvider
+    root, other = logging.getLogger().level, logging.getLogger("urllib3").level
+    YFinanceProvider._yf()
+    assert logging.getLogger("yfinance").getEffectiveLevel() >= logging.CRITICAL
+    assert logging.getLogger().level == root and logging.getLogger("urllib3").level == other

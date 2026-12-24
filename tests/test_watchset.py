@@ -297,3 +297,19 @@ def test_another_names_divergence_is_reported_but_does_not_block(fresh, lv):
     code, out = set_name(lv, fresh, "GOOG", "--tier", "fat pitch=233")
     assert code == 0, out
     assert_clean(lv, fresh)
+
+
+def test_blank_runs_around_the_touched_section_collapse_and_nothing_else_changes(fresh, lv):
+    p = fresh / "context/watch-config.md"
+    text = p.read_text()
+    p.write_text(text.replace("-->\n\n## Pending", "-->\n\n\n\n## Pending").replace("\n\n## Changelog", "\n\n\n\n## Changelog"))
+    set_name(lv, fresh, *ARM)
+    set_name(lv, fresh, *PEND)
+    p.write_text(p.read_text().replace("\n\n### GOOG", "\n\n\n\n### GOOG").replace("\n\n## Pending", "\n\n\n\n## Pending"))
+    set_name(lv, fresh, "V", "--fair", "300", "--tier", "starter=280", "--anchor", "25x × $12 EPS")
+    set_name(lv, fresh, "GOOG", "--pending", "--reason", "re-underwriting")
+    out = p.read_text()
+    assert "\n\n\n" not in out.split("\n\n\n\n## Changelog")[0]
+    assert "\n\n\n\n## Changelog" in out
+    assert out.split("<!--", 1)[1].split("### V — ", 1)[0].endswith("-->\n\n")
+    assert "### V — Visa" in out.split("## Pending")[0] and "### GOOG — " in out.split("## Pending")[1]

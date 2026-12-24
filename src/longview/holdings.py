@@ -13,7 +13,7 @@ cash-equivalents default to $1/share when no quote exists, e.g. a money-market f
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List, Optional
 
 import yaml
 
@@ -35,9 +35,11 @@ def resolve_role(cfg: Config, sym: str, explicit: object = None, asset_type: obj
     return "active"
 
 
-def load_holdings(path: Path, cfg: Config, quotes: Dict[str, dict]) -> dict:
+def load_holdings(path: Path, cfg: Config, quotes: Dict[str, dict], warnings: Optional[List[str]] = None) -> dict:
+    """`warnings`, when given, collects one line per cash-equivalent symbol that has no quote."""
     data = yaml.safe_load(Path(path).read_text()) or {}
     out: Dict[str, dict] = {}
+    unquoted: set = set()
     for key, entries in (data.get("sleeves") or {}).items():
         sl = cfg.sleeves.get(key)
         if sl is None:
@@ -48,6 +50,9 @@ def load_holdings(path: Path, cfg: Config, quotes: Dict[str, dict]) -> dict:
             qty = float(e.get("shares", 0))
             q = quotes.get(sym, {})
             if sym in sl.cash_equivalents:
+                if not q.get("last") and warnings is not None and sym not in unquoted:
+                    unquoted.add(sym)
+                    warnings.append(f"{sym} (cash equivalent, sleeve {key}): no quote; valued at $1.00 a share")
                 cash += qty * float(q.get("last") or 1.0)
                 continue
             cost = float(e.get("cost_basis") or 0)

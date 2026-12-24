@@ -35,7 +35,8 @@ def _positions(path: Optional[str], cfg, quotes: dict):
         from .adapters.broker_json import load_broker_json  # optional adapter, imported lazily
         return load_broker_json(path, cfg)
     from .holdings import load_holdings
-    return load_holdings(Path(path), cfg, quotes), []
+    warnings: List[str] = []
+    return load_holdings(Path(path), cfg, quotes, warnings), warnings
 
 
 def _quote_extras(paths: List[str]) -> tuple:

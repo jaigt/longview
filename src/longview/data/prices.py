@@ -8,6 +8,7 @@ runs, so the tracker and the EDGAR commands work without it installed.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import math
 import re
 from dataclasses import dataclass
@@ -85,6 +86,9 @@ class YFinanceProvider(PriceProvider):
                                       "reinstall with the extra, e.g. uv tool install --force "
                                       "\"longview[yfinance] @ git+https://github.com/jaigt/longview\" "
                                       "(in a clone: uv sync --extra yfinance)") from e
+        # yfinance logs "possibly delisted" for the dotted form of a share class before we retry the
+        # hyphenated one; failures that remain are reported by the provider itself.
+        logging.getLogger("yfinance").setLevel(logging.CRITICAL)
         return yfinance
 
     def request(self, symbol, start=None, end=None):

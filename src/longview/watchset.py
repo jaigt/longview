@@ -306,6 +306,17 @@ def _section_body(body: List[str], entry: dict, was: Optional[str], anchor: Opti
     return [ln for item in out for ln in item]
 
 
+def _one_blank(lines: List[str], at: int) -> None:
+    """Make the gap between lines[at - 1] and lines[at] exactly one blank line, in place."""
+    a, b = at, at
+    while a > 0 and not lines[a - 1].strip():
+        a -= 1
+    while b < len(lines) and not lines[b].strip():
+        b += 1
+    if 0 < a and b < len(lines):
+        lines[a:b] = [""]
+
+
 def edit_prose(text: str, heading: str, entry: dict, was: Optional[str], *, rename: bool, anchor: Optional[str],
                note: Optional[str], reason: Optional[str]) -> str:
     lines = text.split("\n")
@@ -330,9 +341,12 @@ def edit_prose(text: str, heading: str, entry: dict, was: Optional[str], *, rena
     section = [head] + _section_body(body, entry, was, anchor, note, reason)
     if h is not None and under is not None and is_h2(under, target):
         lines[h:stop] = section
+        _one_blank(lines, h + len(section))
+        _one_blank(lines, h)
         return "\n".join(lines)
     if h is not None:
         del lines[h:end]
+        _one_blank(lines, h)
     t = next((i for i, ln in enumerate(lines) if is_h2(ln, target)), None)
     if t is None:
         while lines and not lines[-1].strip():
