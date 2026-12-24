@@ -170,9 +170,11 @@ def _known(period_end: dt.date, f: Fact, timing: Timing) -> Tuple[dt.datetime, s
     grace = dt.timedelta(days=WITH_REPORT_DAYS)
     if any(acc_t >= t and filed <= f.filed + grace for acc_t, filed, _ in timing.eight_ks):
         return t, via
-    # a report with no period date counts as an earlier period's: the choice that dates the value later
+    # A report with no period date counts as an earlier period's when it came before this filing: the
+    # choice that dates the value later. A dated earlier-period report counts whenever it was filed, so a
+    # filer catching up (this 10-Q minutes before last year's 10-K) is not dated from last year's release.
     after = max([period_end] + [filed + grace for acc_t, filed, end in timing.reports
-                                if acc_t < t and end < period_end.isoformat()])
+                                if end < period_end.isoformat() and (acc_t < t or end)])
     for acc_t, filed, accn in reversed(timing.eight_ks):
         if filed > after and acc_t < t:
             return acc_t, f"8-K Item 2.02 {accn}"

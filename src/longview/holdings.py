@@ -50,7 +50,7 @@ def load_holdings(path: Path, cfg: Config, quotes: Dict[str, dict], warnings: Op
             qty = float(e.get("shares", 0))
             q = quotes.get(sym, {})
             if sym in sl.cash_equivalents:
-                if not q.get("last") and warnings is not None and sym not in unquoted:
+                if qty and not q.get("last") and warnings is not None and sym not in unquoted:
                     unquoted.add(sym)
                     warnings.append(f"{sym} (cash equivalent, sleeve {key}): no quote; valued at $1.00 a share")
                 cash += qty * float(q.get("last") or 1.0)

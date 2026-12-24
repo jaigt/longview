@@ -136,8 +136,8 @@ def _submissions(rows):
     keys = ["accessionNumber", "filingDate", "reportDate", "acceptanceDateTime", "form", "items",
             "primaryDocument", "primaryDocDescription"]
     recent = {k: [] for k in keys}
-    for accn, filed, form, items, accepted in rows:
-        for k, v in zip(keys, [accn, filed, "", accepted, form, items, "doc.htm", form]):
+    for accn, filed, form, items, accepted, *period in rows:
+        for k, v in zip(keys, [accn, filed, period[0] if period else "", accepted, form, items, "doc.htm", form]):
             recent[k].append(v)
     return {"name": "Synthetic Co", "filings": {"recent": recent, "files": []}}
 
@@ -255,6 +255,14 @@ def test_a_late_release_for_the_prior_period_does_not_date_this_one(data_ws, cli
                                               ("A4", "2024-04-05", "10-K", "", "2024-04-05T20:30:00.000Z")]
     assert _newest(data_ws, cli, "LATE", late, dates, k_filed="2024-04-05") == \
         [("2023-12-31", "8-K Item 2.02 L1", "2024-04-02T08:00"), q1]
+
+
+def test_a_filer_catching_up_is_not_dated_from_last_years_release(data_ws, cli):
+    # the Q1 10-Q went in five minutes before the FY2023 10-K; L1, filed 04-02, is FY2023's release
+    late = FILINGS[:3] + [("L1", "2024-04-02", "8-K", "2.02,9.01", "2024-04-02T12:00:00.000Z"),
+                          ("A5", "2024-05-01", "10-Q", "", "2024-05-01T20:00:00.000Z", "2024-03-31"),
+                          ("A4", "2024-05-01", "10-K", "", "2024-05-01T20:05:00.000Z", "2023-12-31")]
+    assert _newest(data_ws, cli, "LATE", late, ["2024-05-02"], k_filed="2024-05-01")[0] == Q1_REPORT
 
 
 @pytest.mark.parametrize("release, dates, q1", [

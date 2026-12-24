@@ -24,11 +24,10 @@ MATERIAL = {"8-K", "8-K/A", "10-Q", "10-Q/A", "10-K", "10-K/A", "DEF 14A", "S-1"
 
 
 def workspace_symbols(cfg: Config, levels: dict) -> List[str]:
-    """Active names in the levels file, then holdings symbols that are neither cash equivalents nor core.
+    """Active names in the levels file, then holdings symbols held as active in any sleeve.
 
     Core funds file nothing this check looks for, so they are not looked up or listed as unchecked."""
     syms = [s for s, n in levels["names"].items() if n.get("status", "active") == "active"]
-    core = set()
     if cfg.holdings_path and cfg.holdings_path.exists():
         data = yaml.safe_load(cfg.holdings_path.read_text()) or {}
         for key, entries in (data.get("sleeves") or {}).items():
@@ -37,11 +36,9 @@ def workspace_symbols(cfg: Config, levels: dict) -> List[str]:
                 s = str(e["symbol"]).upper().replace("/", ".")
                 if sl is not None and s in sl.cash_equivalents:
                     continue
-                if resolve_role(cfg, s, e.get("role"), e.get("asset_type")) == "core":
-                    core.add(s)
-                elif s not in syms:
+                if resolve_role(cfg, s, e.get("role")) != "core" and s not in syms:
                     syms.append(s)
-    return [s for s in syms if s not in core]
+    return syms
 
 
 def recent_filings(client: EdgarClient, symbols: List[str], days: int, forms: Optional[set],

@@ -185,7 +185,18 @@ def test_filings_symbols_skip_core_funds(ws):
     _holdings(ws, "sleeves:\n  core:\n    - {symbol: IDX1, shares: 1}\n    - {symbol: IDX2, shares: 1, role: core}\n"
                   "    - {symbol: IDX3, shares: 1, asset_type: ETF}\n    - {symbol: FRN, shares: 1}\n    - {symbol: MMF, shares: 5}\n")
     cfg = load_config(ws)
-    assert F.workspace_symbols(cfg, Workspace(cfg).load_levels()) == ["AAA", "BBB", "CCC", "FRN"]
+    # asset_type decides a role in a broker file only, so IDX3 is active here, as it is in the tracker
+    assert F.workspace_symbols(cfg, Workspace(cfg).load_levels()) == ["AAA", "BBB", "CCC", "IDX3", "FRN"]
+
+
+def test_filings_symbols_keep_a_name_that_is_core_in_one_sleeve_only(ws):
+    from longview.data import filings as F
+    from longview.store import Workspace
+    _cfg(ws)
+    _holdings(ws, "sleeves:\n  core:\n    - {symbol: FFF, shares: 1, role: core}\n    - {symbol: AAA, shares: 1, role: core}\n"
+                  "  side:\n    - {symbol: FFF, shares: 1}\n")
+    cfg = load_config(ws)
+    assert F.workspace_symbols(cfg, Workspace(cfg).load_levels()) == ["AAA", "BBB", "CCC", "FFF"]
 
 
 def test_unmapped_noncore_symbol_is_still_listed():
