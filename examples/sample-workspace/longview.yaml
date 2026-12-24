@@ -1,0 +1,59 @@
+# Workspace config for the quality / margin-of-safety preset. `longview init` writes this file as
+# longview.yaml. Sleeve names, accounts and dollar sizes below are invented placeholders: edit them.
+version: 1
+paths:
+  levels: context/levels.yaml        # trip levels and fair values: the numbers (canonical)
+  prose: context/watch-config.md     # anchor rationale and on-trip checklists: the prose
+  state_dir: state                   # tracker state, quotes, evidence log, saved tracker output
+  alerts_log: alerts-log.md          # append-only trip record, written only by the CLI
+  holdings: holdings.yaml            # your positions (canonical)
+  research: research
+  journal: journal
+  briefs: briefs
+# Quality buckets. Ceilings are the add ceilings from context/valuation-framework.md, as a fraction of
+# the sleeve's ceiling base (its active positions plus cash). They gate adds; they never force a trim.
+buckets:
+  Compounder:
+    ceilings: {normal: 0.20, hard: 0.25}
+    add_zone_vs_fair: 0.02     # a compounder within 2% above fair is still an add candidate
+    on_trip: "The first tier sits at or near fair by design: a scale-in candidate, not an automatic buy. Run the on-trip checklist first."
+  Value:
+    ceilings: {normal: 0.08, hard: 0.10}
+    on_trip: "A genuine discount to mid-cycle value. Run the on-trip checklist (is the drop sentiment, or the thesis breaking?) before acting."
+# Sleeves: one block per pool of money you size separately. Keys are what the levels and holdings
+# files use. Sleeves that share a `portfolio` are one owner's money; others stay walled off.
+sleeves:
+  brokerage:
+    label: "Taxable brokerage"
+    cash_equivalents: [SGOV]   # symbols counted as cash
+    portfolio: personal
+  roth:
+    label: "Roth IRA"
+    cash_equivalents: [SGOV]
+    portfolio: personal
+# Core-satellite roles. A position is `core` (index ballast: no ceilings, no trip logic) when its
+# holdings entry says `role: core`, else its symbol is listed here, else (broker file only) its
+# asset_type is listed. Everything else is `active`.
+core_symbols: []               # e.g. [IDX1, IDX2]
+core_asset_types: [ETF, MUTUAL_FUND]
+portfolios:
+  personal:
+    concentration_level: 0.10  # flag an active position at or above 10% of the portfolio total
+    # active_target: 0.60      # optional: flag when active positions exceed 60% of the portfolio
+data:
+  price_provider: yfinance     # needs the yfinance extra (the README's install commands include it)
+  # SEC EDGAR asks every client to identify itself. Put your own name and email here, or set
+  # LONGVIEW_SEC_CONTACT instead of keeping it in this file.
+  # sec_contact: "Your Name you@example.com"
+  # The backdrop `longview daily` records for the brief (closes and day moves, in the evidence log).
+  # Absent: SPY, QQQ, IWM, ^VIX and ^TNX (the 10-year yield). {} turns it off.
+  # market_context: {SPY: "S&P 500 (SPY)", ^TNX: "10-year Treasury yield"}
+  # When a company reorganizes under a new registrant, SEC gives it a new CIK and leaves the history
+  # under the old one. Name the old CIK (no leading zeros) and `edgar` and `valuation` read both.
+  # predecessor_cik: {SYM: 12345}
+# Word budgets that `longview validate --brief` enforces. The read is everything above the brief's
+# horizontal rule; a signal day is one with a trip, a worked queue item, a review close or a bench crossing.
+brief:
+  read_words_quiet: 700
+  read_words_signal: 1400
+  total_words: 2500

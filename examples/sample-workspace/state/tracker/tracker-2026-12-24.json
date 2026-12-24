@@ -1,0 +1,896 @@
+{
+ "date": "2026-12-24",
+ "last_commit": null,
+ "rows": {
+  "MSFT": {
+   "symbol": "MSFT",
+   "name": "Microsoft",
+   "type": "ADD",
+   "bucket": "Compounder",
+   "sleeves": [
+    "brokerage"
+   ],
+   "no_add": [],
+   "spot": 466.63,
+   "spot_src": "quote",
+   "us_last": 466.63,
+   "prev_close": 460.21,
+   "day_pct": 0.013950153190934511,
+   "fair": 492,
+   "fair_label": "~$492",
+   "vs_fair": -0.05156504065040657,
+   "tiers": [
+    {
+     "name": "starter",
+     "level": 492.0,
+     "dist": -0.05156504065040657,
+     "tripped": true,
+     "logged_trip": false,
+     "clock_key": "MSFT|starter",
+     "clock_before": {
+      "count": 0,
+      "count_since": "2026-12-24",
+      "dates": []
+     },
+     "clock_after": 1,
+     "counts_today": true,
+     "resolved": false,
+     "resolved_by": null,
+     "reopen_below": null,
+     "touched": true
+    },
+    {
+     "name": "fat pitch",
+     "level": 443.0,
+     "dist": 0.05334085778781028,
+     "tripped": false,
+     "logged_trip": false,
+     "clock_key": "MSFT|fat pitch",
+     "clock_before": {
+      "count": 0,
+      "count_since": null,
+      "dates": []
+     },
+     "clock_after": 0,
+     "counts_today": false,
+     "resolved": false,
+     "resolved_by": null,
+     "reopen_below": null,
+     "touched": false
+    }
+   ],
+   "nearest": {
+    "name": "starter",
+    "level": 492.0,
+    "dist": -0.05156504065040657,
+    "tripped": true,
+    "logged_trip": false,
+    "clock_key": "MSFT|starter",
+    "clock_before": {
+     "count": 0,
+     "count_since": "2026-12-24",
+     "dates": []
+    },
+    "clock_after": 1,
+    "counts_today": true,
+    "resolved": false,
+    "resolved_by": null,
+    "reopen_below": null,
+    "touched": true
+   },
+   "markers": [],
+   "d_nearest": null,
+   "d_spot": null,
+   "flags": [
+    "TRIPPED"
+   ],
+   "note": null,
+   "alerts": [],
+   "bid": null,
+   "ask": null,
+   "volume": null
+  },
+  "COST": {
+   "symbol": "COST",
+   "name": "Costco Wholesale",
+   "type": "ADD",
+   "bucket": "Compounder",
+   "sleeves": [
+    "brokerage"
+   ],
+   "no_add": [],
+   "spot": 1051.8101,
+   "spot_src": "quote",
+   "us_last": 1051.8101,
+   "prev_close": 1046.5699,
+   "day_pct": 0.005007023420031453,
+   "fair": 855,
+   "fair_label": "~$855",
+   "vs_fair": 0.23018725146198826,
+   "tiers": [
+    {
+     "name": "starter",
+     "level": 855.0,
+     "dist": 0.23018725146198826,
+     "tripped": false,
+     "logged_trip": false,
+     "clock_key": "COST|starter",
+     "clock_before": {
+      "count": 0,
+      "count_since": null,
+      "dates": []
+     },
+     "clock_after": 0,
+     "counts_today": false,
+     "resolved": false,
+     "resolved_by": null,
+     "reopen_below": null,
+     "touched": false
+    },
+    {
+     "name": "fat pitch",
+     "level": 770.0,
+     "dist": 0.36598714285714284,
+     "tripped": false,
+     "logged_trip": false,
+     "clock_key": "COST|fat pitch",
+     "clock_before": {
+      "count": 0,
+      "count_since": null,
+      "dates": []
+     },
+     "clock_after": 0,
+     "counts_today": false,
+     "resolved": false,
+     "resolved_by": null,
+     "reopen_below": null,
+     "touched": false
+    }
+   ],
+   "nearest": {
+    "name": "starter",
+    "level": 855.0,
+    "dist": 0.23018725146198826,
+    "tripped": false,
+    "logged_trip": false,
+    "clock_key": "COST|starter",
+    "clock_before": {
+     "count": 0,
+     "count_since": null,
+     "dates": []
+    },
+    "clock_after": 0,
+    "counts_today": false,
+    "resolved": false,
+    "resolved_by": null,
+    "reopen_below": null,
+    "touched": false
+   },
+   "markers": [],
+   "d_nearest": null,
+   "d_spot": null,
+   "flags": [
+    "quiet"
+   ],
+   "note": null,
+   "alerts": [],
+   "bid": null,
+   "ask": null,
+   "volume": null
+  },
+  "V": {
+   "symbol": "V",
+   "name": "Visa",
+   "type": "ADD",
+   "bucket": "Compounder",
+   "sleeves": [
+    "brokerage"
+   ],
+   "no_add": [],
+   "spot": 447.41,
+   "spot_src": "quote",
+   "us_last": 447.41,
+   "prev_close": 440.76,
+   "day_pct": 0.015087576005082148,
+   "fair": 388,
+   "fair_label": "~$388",
+   "vs_fair": 0.15311855670103092,
+   "tiers": [
+    {
+     "name": "starter",
+     "level": 388.0,
+     "dist": 0.15311855670103092,
+     "tripped": false,
+     "logged_trip": false,
+     "clock_key": "V|starter",
+     "clock_before": {
+      "count": 0,
+      "count_since": null,
+      "dates": []
+     },
+     "clock_after": 0,
+     "counts_today": false,
+     "resolved": false,
+     "resolved_by": null,
+     "reopen_below": null,
+     "touched": false
+    },
+    {
+     "name": "fat pitch",
+     "level": 349.0,
+     "dist": 0.281977077363897,
+     "tripped": false,
+     "logged_trip": false,
+     "clock_key": "V|fat pitch",
+     "clock_before": {
+      "count": 0,
+      "count_since": null,
+      "dates": []
+     },
+     "clock_after": 0,
+     "counts_today": false,
+     "resolved": false,
+     "resolved_by": null,
+     "reopen_below": null,
+     "touched": false
+    }
+   ],
+   "nearest": {
+    "name": "starter",
+    "level": 388.0,
+    "dist": 0.15311855670103092,
+    "tripped": false,
+    "logged_trip": false,
+    "clock_key": "V|starter",
+    "clock_before": {
+     "count": 0,
+     "count_since": null,
+     "dates": []
+    },
+    "clock_after": 0,
+    "counts_today": false,
+    "resolved": false,
+    "resolved_by": null,
+    "reopen_below": null,
+    "touched": false
+   },
+   "markers": [],
+   "d_nearest": null,
+   "d_spot": null,
+   "flags": [
+    "quiet"
+   ],
+   "note": null,
+   "alerts": [],
+   "bid": null,
+   "ask": null,
+   "volume": null
+  },
+  "BRK.B": {
+   "symbol": "BRK.B",
+   "name": "Berkshire Hathaway",
+   "type": "ADD",
+   "bucket": "Compounder",
+   "sleeves": [
+    "brokerage"
+   ],
+   "no_add": [],
+   "spot": 587.84,
+   "spot_src": "quote",
+   "us_last": 587.84,
+   "prev_close": 585.42,
+   "day_pct": 0.004133784291619813,
+   "fair": 535,
+   "fair_label": "~$535",
+   "vs_fair": 0.09876635514018695,
+   "tiers": [
+    {
+     "name": "starter",
+     "level": 535.0,
+     "dist": 0.09876635514018695,
+     "tripped": false,
+     "logged_trip": false,
+     "clock_key": "BRK.B|starter",
+     "clock_before": {
+      "count": 0,
+      "count_since": null,
+      "dates": []
+     },
+     "clock_after": 0,
+     "counts_today": false,
+     "resolved": false,
+     "resolved_by": null,
+     "reopen_below": null,
+     "touched": false
+    },
+    {
+     "name": "fat pitch",
+     "level": 482.0,
+     "dist": 0.21958506224066388,
+     "tripped": false,
+     "logged_trip": false,
+     "clock_key": "BRK.B|fat pitch",
+     "clock_before": {
+      "count": 0,
+      "count_since": null,
+      "dates": []
+     },
+     "clock_after": 0,
+     "counts_today": false,
+     "resolved": false,
+     "resolved_by": null,
+     "reopen_below": null,
+     "touched": false
+    }
+   ],
+   "nearest": {
+    "name": "starter",
+    "level": 535.0,
+    "dist": 0.09876635514018695,
+    "tripped": false,
+    "logged_trip": false,
+    "clock_key": "BRK.B|starter",
+    "clock_before": {
+     "count": 0,
+     "count_since": null,
+     "dates": []
+    },
+    "clock_after": 0,
+    "counts_today": false,
+    "resolved": false,
+    "resolved_by": null,
+    "reopen_below": null,
+    "touched": false
+   },
+   "markers": [],
+   "d_nearest": null,
+   "d_spot": null,
+   "flags": [
+    "near"
+   ],
+   "note": null,
+   "alerts": [],
+   "bid": null,
+   "ask": null,
+   "volume": null
+  },
+  "JPM": {
+   "symbol": "JPM",
+   "name": "JPMorgan Chase",
+   "type": "ADD",
+   "bucket": "Value",
+   "sleeves": [
+    "brokerage"
+   ],
+   "no_add": [],
+   "spot": 311.5,
+   "spot_src": "quote",
+   "us_last": 311.5,
+   "prev_close": 308.99,
+   "day_pct": 0.008123240234311657,
+   "fair": 256,
+   "fair_label": "~$256",
+   "vs_fair": 0.216796875,
+   "tiers": [
+    {
+     "name": "starter",
+     "level": 205.0,
+     "dist": 0.5195121951219512,
+     "tripped": false,
+     "logged_trip": false,
+     "clock_key": "JPM|starter",
+     "clock_before": {
+      "count": 0,
+      "count_since": null,
+      "dates": []
+     },
+     "clock_after": 0,
+     "counts_today": false,
+     "resolved": false,
+     "resolved_by": null,
+     "reopen_below": null,
+     "touched": false
+    },
+    {
+     "name": "fat pitch",
+     "level": 179.0,
+     "dist": 0.7402234636871508,
+     "tripped": false,
+     "logged_trip": false,
+     "clock_key": "JPM|fat pitch",
+     "clock_before": {
+      "count": 0,
+      "count_since": null,
+      "dates": []
+     },
+     "clock_after": 0,
+     "counts_today": false,
+     "resolved": false,
+     "resolved_by": null,
+     "reopen_below": null,
+     "touched": false
+    }
+   ],
+   "nearest": {
+    "name": "starter",
+    "level": 205.0,
+    "dist": 0.5195121951219512,
+    "tripped": false,
+    "logged_trip": false,
+    "clock_key": "JPM|starter",
+    "clock_before": {
+     "count": 0,
+     "count_since": null,
+     "dates": []
+    },
+    "clock_after": 0,
+    "counts_today": false,
+    "resolved": false,
+    "resolved_by": null,
+    "reopen_below": null,
+    "touched": false
+   },
+   "markers": [],
+   "d_nearest": null,
+   "d_spot": null,
+   "flags": [
+    "quiet"
+   ],
+   "note": null,
+   "alerts": [],
+   "bid": null,
+   "ask": null,
+   "volume": null
+  },
+  "AAPL": {
+   "symbol": "AAPL",
+   "name": "Apple",
+   "type": "ENTRY",
+   "bucket": "Compounder",
+   "sleeves": [
+    "brokerage"
+   ],
+   "no_add": [],
+   "spot": 345.67,
+   "spot_src": "quote",
+   "us_last": 345.67,
+   "prev_close": 342.43,
+   "day_pct": 0.009461787810647548,
+   "fair": 285,
+   "fair_label": "~$285",
+   "vs_fair": 0.21287719298245622,
+   "tiers": [
+    {
+     "name": "starter",
+     "level": 285.0,
+     "dist": 0.21287719298245622,
+     "tripped": false,
+     "logged_trip": false,
+     "clock_key": "AAPL|starter",
+     "clock_before": {
+      "count": 0,
+      "count_since": null,
+      "dates": []
+     },
+     "clock_after": 0,
+     "counts_today": false,
+     "resolved": false,
+     "resolved_by": null,
+     "reopen_below": null,
+     "touched": false
+    },
+    {
+     "name": "fat pitch",
+     "level": 256.0,
+     "dist": 0.35027343750000006,
+     "tripped": false,
+     "logged_trip": false,
+     "clock_key": "AAPL|fat pitch",
+     "clock_before": {
+      "count": 0,
+      "count_since": null,
+      "dates": []
+     },
+     "clock_after": 0,
+     "counts_today": false,
+     "resolved": false,
+     "resolved_by": null,
+     "reopen_below": null,
+     "touched": false
+    }
+   ],
+   "nearest": {
+    "name": "starter",
+    "level": 285.0,
+    "dist": 0.21287719298245622,
+    "tripped": false,
+    "logged_trip": false,
+    "clock_key": "AAPL|starter",
+    "clock_before": {
+     "count": 0,
+     "count_since": null,
+     "dates": []
+    },
+    "clock_after": 0,
+    "counts_today": false,
+    "resolved": false,
+    "resolved_by": null,
+    "reopen_below": null,
+    "touched": false
+   },
+   "markers": [],
+   "d_nearest": null,
+   "d_spot": null,
+   "flags": [
+    "quiet"
+   ],
+   "note": null,
+   "alerts": [],
+   "bid": null,
+   "ask": null,
+   "volume": null
+  },
+  "SPGI": {
+   "symbol": "SPGI",
+   "name": "S&P Global",
+   "type": "ENTRY",
+   "bucket": "Compounder",
+   "sleeves": [
+    "brokerage"
+   ],
+   "no_add": [],
+   "spot": 470.15,
+   "spot_src": "quote",
+   "us_last": 470.15,
+   "prev_close": 468.76,
+   "day_pct": 0.002965270074238413,
+   "fair": 453,
+   "fair_label": "~$453",
+   "vs_fair": 0.03785871964679899,
+   "tiers": [
+    {
+     "name": "starter",
+     "level": 453.0,
+     "dist": 0.03785871964679899,
+     "tripped": false,
+     "logged_trip": false,
+     "clock_key": "SPGI|starter",
+     "clock_before": {
+      "count": 0,
+      "count_since": null,
+      "dates": []
+     },
+     "clock_after": 0,
+     "counts_today": false,
+     "resolved": false,
+     "resolved_by": null,
+     "reopen_below": null,
+     "touched": false
+    },
+    {
+     "name": "fat pitch",
+     "level": 408.0,
+     "dist": 0.15232843137254903,
+     "tripped": false,
+     "logged_trip": false,
+     "clock_key": "SPGI|fat pitch",
+     "clock_before": {
+      "count": 0,
+      "count_since": null,
+      "dates": []
+     },
+     "clock_after": 0,
+     "counts_today": false,
+     "resolved": false,
+     "resolved_by": null,
+     "reopen_below": null,
+     "touched": false
+    }
+   ],
+   "nearest": {
+    "name": "starter",
+    "level": 453.0,
+    "dist": 0.03785871964679899,
+    "tripped": false,
+    "logged_trip": false,
+    "clock_key": "SPGI|starter",
+    "clock_before": {
+     "count": 0,
+     "count_since": null,
+     "dates": []
+    },
+    "clock_after": 0,
+    "counts_today": false,
+    "resolved": false,
+    "resolved_by": null,
+    "reopen_below": null,
+    "touched": false
+   },
+   "markers": [],
+   "d_nearest": null,
+   "d_spot": null,
+   "flags": [
+    "near"
+   ],
+   "note": null,
+   "alerts": [],
+   "bid": null,
+   "ask": null,
+   "volume": null
+  }
+ },
+ "sizing": {
+  "brokerage": {
+   "weights": {
+    "MSFT": {
+     "weight": 0.17010658111933966,
+     "pct_of_sleeve_active": 0.17010658111933966,
+     "mv": 5599.5599999999995,
+     "qty": 12.0,
+     "avg": 380.0,
+     "headroom_normal": 984.0300800000014,
+     "headroom_hard": 2629.927600000001,
+     "ceiling_normal": 0.2,
+     "ceiling_hard": 0.25,
+     "over_hard": false,
+     "day_pnl": 77.04000000000019,
+     "open_pnl": 1039.5599999999995,
+     "pct_of_portfolio": 0.07082353336867096,
+     "concentrated": false
+    },
+    "COST": {
+     "weight": 0.12780991370592742,
+     "pct_of_sleeve_active": 0.12780991370592742,
+     "mv": 4207.2404,
+     "qty": 4.0,
+     "avg": 820.0,
+     "headroom_normal": 2376.349680000001,
+     "headroom_hard": 4022.2472000000007,
+     "ceiling_normal": 0.2,
+     "ceiling_hard": 0.25,
+     "over_hard": false,
+     "day_pnl": 20.960799999999836,
+     "open_pnl": 927.2403999999997,
+     "pct_of_portfolio": 0.05321340084924898,
+     "concentrated": false
+    },
+    "V": {
+     "weight": 0.20387508694952042,
+     "pct_of_sleeve_active": 0.20387508694952042,
+     "mv": 6711.150000000001,
+     "qty": 15.0,
+     "avg": 270.0,
+     "headroom_normal": 0.0,
+     "headroom_hard": 1518.3375999999998,
+     "ceiling_normal": 0.2,
+     "ceiling_hard": 0.25,
+     "over_hard": false,
+     "day_pnl": 99.75000000000051,
+     "open_pnl": 2661.1500000000005,
+     "pct_of_portfolio": 0.08488298294279484,
+     "concentrated": false
+    },
+    "BRK.B": {
+     "weight": 0.17857733937165177,
+     "pct_of_sleeve_active": 0.17857733937165177,
+     "mv": 5878.400000000001,
+     "qty": 10.0,
+     "avg": 430.0,
+     "headroom_normal": 705.1900800000003,
+     "headroom_hard": 2351.0876,
+     "ceiling_normal": 0.2,
+     "ceiling_hard": 0.25,
+     "over_hard": false,
+     "day_pnl": 24.200000000000728,
+     "open_pnl": 1578.4000000000005,
+     "pct_of_portfolio": 0.0743503165524426,
+     "concentrated": false
+    },
+    "JPM": {
+     "weight": 0.07570337672056277,
+     "pct_of_sleeve_active": 0.07570337672056277,
+     "mv": 2492.0,
+     "qty": 8.0,
+     "avg": 210.0,
+     "headroom_normal": 141.43603200000007,
+     "headroom_hard": 799.7950400000004,
+     "ceiling_normal": 0.08,
+     "ceiling_hard": 0.1,
+     "over_hard": false,
+     "day_pnl": 20.079999999999927,
+     "open_pnl": 812.0,
+     "pct_of_portfolio": 0.03151894883789585,
+     "concentrated": false
+    }
+   },
+   "adds": {},
+   "sleeve": {
+    "invested": 46771.5504,
+    "cash": 8029.6,
+    "total": 54801.1504
+   },
+   "base": {
+    "active": 24888.3504,
+    "core": 21883.2,
+    "cash": 8029.6,
+    "ceiling_base": 32917.9504
+   }
+  },
+  "roth": {
+   "weights": {},
+   "adds": {},
+   "sleeve": {
+    "invested": 24262.4,
+    "cash": 0.0,
+    "total": 24262.4
+   },
+   "base": {
+    "active": 0,
+    "core": 24262.4,
+    "cash": 0.0,
+    "ceiling_base": 0.0
+   }
+  }
+ },
+ "portfolios": {
+  "personal": {
+   "sleeves": [
+    "brokerage",
+    "roth"
+   ],
+   "active": 24888.350400000003,
+   "core": 46145.600000000006,
+   "cash": 8029.6,
+   "active_positions": {
+    "MSFT": {
+     "mv": 5599.5599999999995,
+     "sleeves": {
+      "brokerage": 5599.5599999999995
+     },
+     "pct_of_portfolio": 0.07082353336867096,
+     "concentrated": false
+    },
+    "COST": {
+     "mv": 4207.2404,
+     "sleeves": {
+      "brokerage": 4207.2404
+     },
+     "pct_of_portfolio": 0.05321340084924898,
+     "concentrated": false
+    },
+    "V": {
+     "mv": 6711.150000000001,
+     "sleeves": {
+      "brokerage": 6711.150000000001
+     },
+     "pct_of_portfolio": 0.08488298294279484,
+     "concentrated": false
+    },
+    "BRK.B": {
+     "mv": 5878.400000000001,
+     "sleeves": {
+      "brokerage": 5878.400000000001
+     },
+     "pct_of_portfolio": 0.0743503165524426,
+     "concentrated": false
+    },
+    "JPM": {
+     "mv": 2492.0,
+     "sleeves": {
+      "brokerage": 2492.0
+     },
+     "pct_of_portfolio": 0.03151894883789585,
+     "concentrated": false
+    }
+   },
+   "core_positions": {
+    "VTI": {
+     "mv": 38295.600000000006,
+     "sleeves": {
+      "brokerage": 21883.2,
+      "roth": 16412.4
+     },
+     "pct_of_portfolio": 0.4843647901751703
+    },
+    "VXUS": {
+     "mv": 7850.0,
+     "sleeves": {
+      "roth": 7850.0
+     },
+     "pct_of_portfolio": 0.09928721845003306
+    }
+   },
+   "total": 79063.55040000001,
+   "active_share": 0.31478918255105326,
+   "core_share": 0.5836520086252034,
+   "cash_share": 0.10155880882374338,
+   "active_target": null,
+   "concentration_level": 0.1,
+   "over_target": false
+  }
+ },
+ "positions": {
+  "brokerage": {
+   "invested": 46771.5504,
+   "cash": 8029.6,
+   "names": {
+    "VTI": {
+     "qty": 60.0,
+     "mv": 21883.2,
+     "avg": 250.0,
+     "day_pnl": 156.60000000000082,
+     "open_pnl": 6883.200000000001,
+     "role": "core"
+    },
+    "MSFT": {
+     "qty": 12.0,
+     "mv": 5599.5599999999995,
+     "avg": 380.0,
+     "day_pnl": 77.04000000000019,
+     "open_pnl": 1039.5599999999995,
+     "role": "active"
+    },
+    "COST": {
+     "qty": 4.0,
+     "mv": 4207.2404,
+     "avg": 820.0,
+     "day_pnl": 20.960799999999836,
+     "open_pnl": 927.2403999999997,
+     "role": "active"
+    },
+    "V": {
+     "qty": 15.0,
+     "mv": 6711.150000000001,
+     "avg": 270.0,
+     "day_pnl": 99.75000000000051,
+     "open_pnl": 2661.1500000000005,
+     "role": "active"
+    },
+    "BRK.B": {
+     "qty": 10.0,
+     "mv": 5878.400000000001,
+     "avg": 430.0,
+     "day_pnl": 24.200000000000728,
+     "open_pnl": 1578.4000000000005,
+     "role": "active"
+    },
+    "JPM": {
+     "qty": 8.0,
+     "mv": 2492.0,
+     "avg": 210.0,
+     "day_pnl": 20.079999999999927,
+     "open_pnl": 812.0,
+     "role": "active"
+    }
+   },
+   "total": 54801.1504
+  },
+  "roth": {
+   "invested": 24262.4,
+   "cash": 0.0,
+   "names": {
+    "VTI": {
+     "qty": 45.0,
+     "mv": 16412.4,
+     "avg": 230.0,
+     "day_pnl": 117.45000000000061,
+     "open_pnl": 6062.4000000000015,
+     "role": "core"
+    },
+    "VXUS": {
+     "qty": 100.0,
+     "mv": 7850.0,
+     "avg": 62.0,
+     "day_pnl": 54.000000000000625,
+     "open_pnl": 1650.0,
+     "role": "core"
+    }
+   },
+   "total": 24262.4
+  }
+ },
+ "fx": {},
+ "warnings": [],
+ "alerts_since_last": [],
+ "session": "2026-12-24"
+}

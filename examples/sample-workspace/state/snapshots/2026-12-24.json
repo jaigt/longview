@@ -1,0 +1,439 @@
+{
+ "baseline": null,
+ "date": "2026-12-24",
+ "fx": {},
+ "holdings": {
+  "BRK.B": {
+   "mv": 5878.400000000001,
+   "role": "active",
+   "shares": 10.0,
+   "sleeves": {
+    "brokerage": 10.0
+   }
+  },
+  "COST": {
+   "mv": 4207.2404,
+   "role": "active",
+   "shares": 4.0,
+   "sleeves": {
+    "brokerage": 4.0
+   }
+  },
+  "JPM": {
+   "mv": 2492.0,
+   "role": "active",
+   "shares": 8.0,
+   "sleeves": {
+    "brokerage": 8.0
+   }
+  },
+  "MSFT": {
+   "mv": 5599.5599999999995,
+   "role": "active",
+   "shares": 12.0,
+   "sleeves": {
+    "brokerage": 12.0
+   }
+  },
+  "V": {
+   "mv": 6711.150000000001,
+   "role": "active",
+   "shares": 15.0,
+   "sleeves": {
+    "brokerage": 15.0
+   }
+  },
+  "VTI": {
+   "mv": 38295.600000000006,
+   "role": "core",
+   "shares": 105.0,
+   "sleeves": {
+    "brokerage": 60.0,
+    "roth": 45.0
+   }
+  },
+  "VXUS": {
+   "mv": 7850.0,
+   "role": "core",
+   "shares": 100.0,
+   "sleeves": {
+    "roth": 100.0
+   }
+  }
+ },
+ "names": {
+  "AAPL": {
+   "bucket": "Compounder",
+   "d_spot": null,
+   "day_pct": 0.009461787810647548,
+   "fair": 285,
+   "flags": [
+    "quiet"
+   ],
+   "held": false,
+   "name": "Apple",
+   "nearest": {
+    "dist": 0.21287719298245622,
+    "level": 285.0,
+    "name": "starter"
+   },
+   "shares": null,
+   "spot": 345.67,
+   "spot_src": "quote",
+   "symbol": "AAPL",
+   "tiers": [
+    {
+     "dist": 0.21287719298245622,
+     "level": 285.0,
+     "name": "starter",
+     "resolved": false,
+     "tripped": false
+    },
+    {
+     "dist": 0.35027343750000006,
+     "level": 256.0,
+     "name": "fat pitch",
+     "resolved": false,
+     "tripped": false
+    }
+   ],
+   "type": "ENTRY",
+   "vs_fair": 0.21287719298245622
+  },
+  "BRK.B": {
+   "bucket": "Compounder",
+   "d_spot": null,
+   "day_pct": 0.004133784291619813,
+   "fair": 535,
+   "flags": [
+    "near"
+   ],
+   "held": true,
+   "name": "Berkshire Hathaway",
+   "nearest": {
+    "dist": 0.09876635514018695,
+    "level": 535.0,
+    "name": "starter"
+   },
+   "shares": 10.0,
+   "spot": 587.84,
+   "spot_src": "quote",
+   "symbol": "BRK.B",
+   "tiers": [
+    {
+     "dist": 0.09876635514018695,
+     "level": 535.0,
+     "name": "starter",
+     "resolved": false,
+     "tripped": false
+    },
+    {
+     "dist": 0.21958506224066388,
+     "level": 482.0,
+     "name": "fat pitch",
+     "resolved": false,
+     "tripped": false
+    }
+   ],
+   "type": "ADD",
+   "vs_fair": 0.09876635514018695
+  },
+  "COST": {
+   "bucket": "Compounder",
+   "d_spot": null,
+   "day_pct": 0.005007023420031453,
+   "fair": 855,
+   "flags": [
+    "quiet"
+   ],
+   "held": true,
+   "name": "Costco Wholesale",
+   "nearest": {
+    "dist": 0.23018725146198826,
+    "level": 855.0,
+    "name": "starter"
+   },
+   "shares": 4.0,
+   "spot": 1051.8101,
+   "spot_src": "quote",
+   "symbol": "COST",
+   "tiers": [
+    {
+     "dist": 0.23018725146198826,
+     "level": 855.0,
+     "name": "starter",
+     "resolved": false,
+     "tripped": false
+    },
+    {
+     "dist": 0.36598714285714284,
+     "level": 770.0,
+     "name": "fat pitch",
+     "resolved": false,
+     "tripped": false
+    }
+   ],
+   "type": "ADD",
+   "vs_fair": 0.23018725146198826
+  },
+  "JPM": {
+   "bucket": "Value",
+   "d_spot": null,
+   "day_pct": 0.008123240234311657,
+   "fair": 256,
+   "flags": [
+    "quiet"
+   ],
+   "held": true,
+   "name": "JPMorgan Chase",
+   "nearest": {
+    "dist": 0.5195121951219512,
+    "level": 205.0,
+    "name": "starter"
+   },
+   "shares": 8.0,
+   "spot": 311.5,
+   "spot_src": "quote",
+   "symbol": "JPM",
+   "tiers": [
+    {
+     "dist": 0.5195121951219512,
+     "level": 205.0,
+     "name": "starter",
+     "resolved": false,
+     "tripped": false
+    },
+    {
+     "dist": 0.7402234636871508,
+     "level": 179.0,
+     "name": "fat pitch",
+     "resolved": false,
+     "tripped": false
+    }
+   ],
+   "type": "ADD",
+   "vs_fair": 0.216796875
+  },
+  "MSFT": {
+   "bucket": "Compounder",
+   "d_spot": null,
+   "day_pct": 0.013950153190934511,
+   "fair": 492,
+   "flags": [
+    "TRIPPED"
+   ],
+   "held": true,
+   "name": "Microsoft",
+   "nearest": {
+    "dist": -0.05156504065040657,
+    "level": 492.0,
+    "name": "starter"
+   },
+   "shares": 12.0,
+   "spot": 466.63,
+   "spot_src": "quote",
+   "symbol": "MSFT",
+   "tiers": [
+    {
+     "dist": -0.05156504065040657,
+     "level": 492.0,
+     "name": "starter",
+     "resolved": false,
+     "tripped": true
+    },
+    {
+     "dist": 0.05334085778781028,
+     "level": 443.0,
+     "name": "fat pitch",
+     "resolved": false,
+     "tripped": false
+    }
+   ],
+   "type": "ADD",
+   "vs_fair": -0.05156504065040657
+  },
+  "SPGI": {
+   "bucket": "Compounder",
+   "d_spot": null,
+   "day_pct": 0.002965270074238413,
+   "fair": 453,
+   "flags": [
+    "near"
+   ],
+   "held": false,
+   "name": "S&P Global",
+   "nearest": {
+    "dist": 0.03785871964679899,
+    "level": 453.0,
+    "name": "starter"
+   },
+   "shares": null,
+   "spot": 470.15,
+   "spot_src": "quote",
+   "symbol": "SPGI",
+   "tiers": [
+    {
+     "dist": 0.03785871964679899,
+     "level": 453.0,
+     "name": "starter",
+     "resolved": false,
+     "tripped": false
+    },
+    {
+     "dist": 0.15232843137254903,
+     "level": 408.0,
+     "name": "fat pitch",
+     "resolved": false,
+     "tripped": false
+    }
+   ],
+   "type": "ENTRY",
+   "vs_fair": 0.03785871964679899
+  },
+  "V": {
+   "bucket": "Compounder",
+   "d_spot": null,
+   "day_pct": 0.015087576005082148,
+   "fair": 388,
+   "flags": [
+    "quiet"
+   ],
+   "held": true,
+   "name": "Visa",
+   "nearest": {
+    "dist": 0.15311855670103092,
+    "level": 388.0,
+    "name": "starter"
+   },
+   "shares": 15.0,
+   "spot": 447.41,
+   "spot_src": "quote",
+   "symbol": "V",
+   "tiers": [
+    {
+     "dist": 0.15311855670103092,
+     "level": 388.0,
+     "name": "starter",
+     "resolved": false,
+     "tripped": false
+    },
+    {
+     "dist": 0.281977077363897,
+     "level": 349.0,
+     "name": "fat pitch",
+     "resolved": false,
+     "tripped": false
+    }
+   ],
+   "type": "ADD",
+   "vs_fair": 0.15311855670103092
+  }
+ },
+ "portfolios": {
+  "personal": {
+   "active": {
+    "BRK.B": {
+     "concentrated": false,
+     "mv": 5878.400000000001,
+     "pct_of_portfolio": 0.0743503165524426,
+     "sleeves": {
+      "brokerage": {
+       "ceiling_hard": 0.25,
+       "ceiling_normal": 0.2,
+       "over_hard": false,
+       "over_normal": false,
+       "weight": 0.17857733937165177
+      }
+     }
+    },
+    "COST": {
+     "concentrated": false,
+     "mv": 4207.2404,
+     "pct_of_portfolio": 0.05321340084924898,
+     "sleeves": {
+      "brokerage": {
+       "ceiling_hard": 0.25,
+       "ceiling_normal": 0.2,
+       "over_hard": false,
+       "over_normal": false,
+       "weight": 0.12780991370592742
+      }
+     }
+    },
+    "JPM": {
+     "concentrated": false,
+     "mv": 2492.0,
+     "pct_of_portfolio": 0.03151894883789585,
+     "sleeves": {
+      "brokerage": {
+       "ceiling_hard": 0.1,
+       "ceiling_normal": 0.08,
+       "over_hard": false,
+       "over_normal": false,
+       "weight": 0.07570337672056277
+      }
+     }
+    },
+    "MSFT": {
+     "concentrated": false,
+     "mv": 5599.5599999999995,
+     "pct_of_portfolio": 0.07082353336867096,
+     "sleeves": {
+      "brokerage": {
+       "ceiling_hard": 0.25,
+       "ceiling_normal": 0.2,
+       "over_hard": false,
+       "over_normal": false,
+       "weight": 0.17010658111933966
+      }
+     }
+    },
+    "V": {
+     "concentrated": false,
+     "mv": 6711.150000000001,
+     "pct_of_portfolio": 0.08488298294279484,
+     "sleeves": {
+      "brokerage": {
+       "ceiling_hard": 0.25,
+       "ceiling_normal": 0.2,
+       "over_hard": false,
+       "over_normal": true,
+       "weight": 0.20387508694952042
+      }
+     }
+    }
+   },
+   "active_share": 0.31478918255105326,
+   "active_target": null,
+   "cash_share": 0.10155880882374338,
+   "concentration_level": 0.1,
+   "core": {
+    "VTI": {
+     "mv": 38295.600000000006,
+     "pct_of_portfolio": 0.4843647901751703
+    },
+    "VXUS": {
+     "mv": 7850.0,
+     "pct_of_portfolio": 0.09928721845003306
+    }
+   },
+   "core_share": 0.5836520086252034,
+   "over_target": false,
+   "sleeves": [
+    "brokerage",
+    "roth"
+   ],
+   "total": 79063.55040000001
+  }
+ },
+ "schema": 1,
+ "sleeves": {
+  "brokerage": "Taxable brokerage",
+  "roth": "Roth IRA"
+ },
+ "thresholds": {
+  "move_flag": 0.03,
+  "proximity_band": 0.1
+ },
+ "warnings": []
+}

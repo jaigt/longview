@@ -1,0 +1,94 @@
+{
+ "date": "2026-12-24",
+ "detail": {
+  "AAPL": {
+   "bar_date": "2026-12-24",
+   "close": 345.67,
+   "evidence": "ev-fbe20b5411a5c3ba",
+   "role": "tracker"
+  },
+  "BRK.B": {
+   "bar_date": "2026-12-24",
+   "close": 587.84,
+   "evidence": "ev-4722f2dbfdab7d46",
+   "role": "tracker"
+  },
+  "COST": {
+   "bar_date": "2026-12-24",
+   "close": 1051.8101,
+   "evidence": "ev-fee243304e08f1cb",
+   "role": "tracker"
+  },
+  "JPM": {
+   "bar_date": "2026-12-24",
+   "close": 311.5,
+   "evidence": "ev-073717b0ca6fdafb",
+   "role": "tracker"
+  },
+  "MSFT": {
+   "bar_date": "2026-12-24",
+   "close": 466.63,
+   "evidence": "ev-019cfc2b1653037f",
+   "role": "tracker"
+  },
+  "SGOV": {
+   "bar_date": "2026-12-24",
+   "close": 100.37,
+   "evidence": "ev-fad03e81bea5d55f",
+   "role": "cash"
+  },
+  "SPGI": {
+   "bar_date": "2026-12-24",
+   "close": 470.15,
+   "evidence": "ev-25a1b9e13db3704b",
+   "role": "tracker"
+  },
+  "V": {
+   "bar_date": "2026-12-24",
+   "close": 447.41,
+   "evidence": "ev-f12fef5d6bd1fb8e",
+   "role": "tracker"
+  },
+  "VTI": {
+   "bar_date": "2026-12-24",
+   "close": 364.72,
+   "evidence": "ev-99206b20895028dc",
+   "role": "tracker"
+  },
+  "VXUS": {
+   "bar_date": "2026-12-24",
+   "close": 78.5,
+   "evidence": "ev-70245bac7c13becc",
+   "role": "tracker"
+  }
+ },
+ "failures": {},
+ "fetched_at": "2026-12-24T22:34:59+00:00",
+ "fx": {},
+ "home": {},
+ "prev_close": {
+  "AAPL": 342.43,
+  "BRK.B": 585.42,
+  "COST": 1046.5699,
+  "JPM": 308.99,
+  "MSFT": 460.21,
+  "SPGI": 468.76,
+  "V": 440.76,
+  "VTI": 362.11,
+  "VXUS": 77.96
+ },
+ "provider": "yfinance",
+ "quotes": {
+  "AAPL": 345.67,
+  "BRK.B": 587.84,
+  "COST": 1051.8101,
+  "JPM": 311.5,
+  "MSFT": 466.63,
+  "SGOV": 100.37,
+  "SPGI": 470.15,
+  "V": 447.41,
+  "VTI": 364.72,
+  "VXUS": 78.5
+ },
+ "warnings": []
+}

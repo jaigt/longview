@@ -1,0 +1,14 @@
+# Positions: the file of record for what is held. One list per sleeve key from longview.yaml.
+# Changes only on a structural event (a fill, a contribution, a withdrawal), never on prices.
+sleeves:
+  brokerage:
+    - {symbol: VTI, shares: 60, cost_basis: 250, role: core}
+    - {symbol: MSFT, shares: 12, cost_basis: 380}
+    - {symbol: COST, shares: 4, cost_basis: 820}
+    - {symbol: V, shares: 15, cost_basis: 270}
+    - {symbol: BRK.B, shares: 10, cost_basis: 430}
+    - {symbol: JPM, shares: 8, cost_basis: 210}
+    - {symbol: SGOV, shares: 80}
+  roth:
+    - {symbol: VTI, shares: 45, cost_basis: 230, role: core}
+    - {symbol: VXUS, shares: 100, cost_basis: 62, role: core}

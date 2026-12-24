@@ -1,11 +1,19 @@
 # longview
 
+[![tests](https://github.com/jaigt/longview/actions/workflows/tests.yml/badge.svg)](https://github.com/jaigt/longview/actions/workflows/tests.yml)
+
 longview gives your AI agent a long-term investing research workspace: a folder of plain files holding
 your holdings, a watchlist with fair values and trip levels, a decision journal and dated research
 notes. A command-line tool does the arithmetic, fetches prices and SEC filings, keeps a log of every
 number it fetched, and checks the agent's writing against that log. The agent supplies the judgment
-through skills that work in Claude Code, Claude Cowork and OpenAI Codex. It is for research only:
-nothing in it places or simulates a trade.
+through skills for Claude Code and OpenAI Codex, with an untested build for Claude Cowork. It is for
+research only: nothing in it places or simulates a trade.
+
+![A trip ladder: each watched name's price against its fair value and trip levels](examples/sample-workspace/state/charts/2026-12-24/trip-ladder.svg)
+
+The chart is from [a sample brief](examples/sample-workspace/briefs/brief-2026-12-24.md), written by the
+setup and morning-brief skills for an invented two-account portfolio. The whole
+[sample workspace](examples/sample-workspace) is in this repository.
 
 ## What a daily brief looks like
 
@@ -36,7 +44,8 @@ claude plugin install longview@longview
 This gives you the seven skills (`/longview:setup`, `/longview:morning-brief` and the rest), the hooks
 below, and the `longview` command inside Claude Code sessions. The plugin runs its own copy of the CLI
 through uv, so the skills and the CLI are always the same version. The first command takes about a
-minute while uv builds its environment; later ones start at once.
+minute while uv builds its environment; later ones start at once. Update with
+`claude plugin marketplace update longview` and `claude plugin update longview@longview`.
 
 The hooks act only when the session's folder, or the file being edited, is inside a longview workspace
 (a folder with `longview.yaml`). Elsewhere they exit without starting anything.

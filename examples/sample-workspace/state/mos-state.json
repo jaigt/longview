@@ -1,0 +1,132 @@
+{
+ "clocks": {
+  "AAPL|fat pitch": {
+   "count": 0,
+   "count_since": null,
+   "dates": []
+  },
+  "AAPL|starter": {
+   "count": 0,
+   "count_since": null,
+   "dates": []
+  },
+  "COST|fat pitch": {
+   "count": 0,
+   "count_since": null,
+   "dates": []
+  },
+  "COST|starter": {
+   "count": 0,
+   "count_since": null,
+   "dates": []
+  },
+  "JPM|fat pitch": {
+   "count": 0,
+   "count_since": null,
+   "dates": []
+  },
+  "JPM|starter": {
+   "count": 0,
+   "count_since": null,
+   "dates": []
+  },
+  "MSFT|fat pitch": {
+   "count": 0,
+   "count_since": null,
+   "dates": []
+  },
+  "MSFT|starter": {
+   "count": 1,
+   "count_since": null,
+   "dates": [
+    "2026-12-24"
+   ]
+  },
+  "SPGI|fat pitch": {
+   "count": 0,
+   "count_since": null,
+   "dates": []
+  },
+  "SPGI|starter": {
+   "count": 0,
+   "count_since": null,
+   "dates": []
+  },
+  "V|fat pitch": {
+   "count": 0,
+   "count_since": null,
+   "dates": []
+  },
+  "V|starter": {
+   "count": 0,
+   "count_since": null,
+   "dates": []
+  }
+ },
+ "fx": {},
+ "last_commit": "2026-12-24",
+ "runs": {
+  "2026-12-24": {
+   "AAPL": {
+    "flags": [
+     "quiet"
+    ],
+    "nearest_dist": 0.21287719298245622,
+    "nearest_name": "starter",
+    "spot": 345.67,
+    "spot_src": "quote",
+    "vs_fair": 0.21287719298245622
+   },
+   "COST": {
+    "flags": [
+     "quiet"
+    ],
+    "nearest_dist": 0.23018725146198826,
+    "nearest_name": "starter",
+    "spot": 1051.8101,
+    "spot_src": "quote",
+    "vs_fair": 0.23018725146198826
+   },
+   "JPM": {
+    "flags": [
+     "quiet"
+    ],
+    "nearest_dist": 0.5195121951219512,
+    "nearest_name": "starter",
+    "spot": 311.5,
+    "spot_src": "quote",
+    "vs_fair": 0.216796875
+   },
+   "MSFT": {
+    "flags": [
+     "TRIPPED"
+    ],
+    "nearest_dist": -0.05156504065040657,
+    "nearest_name": "starter",
+    "spot": 466.63,
+    "spot_src": "quote",
+    "vs_fair": -0.05156504065040657
+   },
+   "SPGI": {
+    "flags": [
+     "near"
+    ],
+    "nearest_dist": 0.03785871964679899,
+    "nearest_name": "starter",
+    "spot": 470.15,
+    "spot_src": "quote",
+    "vs_fair": 0.03785871964679899
+   },
+   "V": {
+    "flags": [
+     "quiet"
+    ],
+    "nearest_dist": 0.15311855670103092,
+    "nearest_name": "starter",
+    "spot": 447.41,
+    "spot_src": "quote",
+    "vs_fair": 0.15311855670103092
+   }
+  }
+ }
+}
