@@ -120,7 +120,8 @@ def test_valuation_appends_traceable_evidence(data_ws, cli):
 
 
 # ---------------------------------------------------------------- synthetic filers
-CIKS = {"GAIN": "0009999911", "LOSS": "0009999912", "FRGN": "0009999901"}
+CIKS = {"GAIN": "0009999911", "LOSS": "0009999912", "FRGN": "0009999901", "LATE": "0009999921", "PRE": "0009999922",
+        "ORD": "0009999923"}
 
 
 def _fact(start, end, val, accn, filed, form, fy, fp):
@@ -164,20 +165,20 @@ FILINGS = [("A1", "2023-05-01", "10-Q", "", "2023-05-01T20:00:00.000Z"),
            ("A6", "2024-08-01", "10-Q", "", "2024-08-01T20:00:00.000Z")]
 
 
-def _gain(router, provider):
+def _gain(router, provider, sym="GAIN", filings=FILINGS, k_filed="2024-02-15"):
     eps = [_fact("2023-01-01", "2023-03-31", 1.00, "A1", "2023-05-01", "10-Q", 2023, "Q1"),
            _fact("2023-04-01", "2023-06-30", 0.90, "A2", "2023-08-01", "10-Q", 2023, "Q2"),
            # the same period re-cast a year later; its fy/fp describe the 2024 filing, not the period
            _fact("2023-04-01", "2023-06-30", 0.95, "A6", "2024-08-01", "10-Q", 2024, "Q2"),
            _fact("2023-07-01", "2023-09-30", 0.70, "A3", "2023-11-01", "10-Q", 2023, "Q3"),
            _fact("2023-01-01", "2023-09-30", 2.60, "A3", "2023-11-01", "10-Q", 2023, "Q3"),
-           _fact("2023-01-01", "2023-12-31", 4.00, "A4", "2024-02-15", "10-K", 2023, "FY"),
+           _fact("2023-01-01", "2023-12-31", 4.00, "A4", k_filed, "10-K", 2023, "FY"),
            _fact("2024-01-01", "2024-03-31", 1.10, "A5", "2024-05-01", "10-Q", 2024, "Q1")]
     ni = [_fact("2023-01-01", "2023-09-30", 270e6, "A3", "2023-11-01", "10-Q", 2023, "Q3"),
-          _fact("2023-01-01", "2023-12-31", 400e6, "A4", "2024-02-15", "10-K", 2023, "FY")]
+          _fact("2023-01-01", "2023-12-31", 400e6, "A4", k_filed, "10-K", 2023, "FY")]
     sh = [_fact("2023-01-01", "2023-09-30", 104e6, "A3", "2023-11-01", "10-Q", 2023, "Q3"),
-          _fact("2023-01-01", "2023-12-31", 100e6, "A4", "2024-02-15", "10-K", 2023, "FY")]
-    _install(router, provider, "GAIN", eps, ni, sh, FILINGS,
+          _fact("2023-01-01", "2023-12-31", 100e6, "A4", k_filed, "10-K", 2023, "FY")]
+    _install(router, provider, sym, eps, ni, sh, filings,
              [("2024-02-08", 50.0), ("2024-02-09", 52.0), ("2024-05-02", 60.0), ("2024-08-02", 61.0)])
 
 
@@ -224,6 +225,54 @@ def test_foreign_filer_is_unsupported(data_ws, cli):
          ("F2", "2024-08-01", "6-K", "", "2024-08-01T10:00:00.000Z")])
     code, out, err = cli("valuation", "pe-at", "FRGN", "--date", "2024-06-03")
     assert code == 1 and "foreign filers are unsupported" in err and "coverage:" in err
+
+
+# ---------------------------------------------------------------- which 8-K is a period's release
+def _newest(data_ws, cli, sym, filings, dates, k_filed="2024-02-15"):
+    """(end, known_via, known_at) of the newest quarter in the TTM at each date's close, for GAIN's facts
+    filed the way `filings` has it."""
+    from longview.data.prices import Bar
+    _, provider, router = data_ws
+    _gain(router, provider, sym, filings, k_filed)
+    provider.bars[sym] = [Bar(dt.date.fromisoformat(d), 55.0, True) for d in dates]
+    code, res, err = pe_json(cli, sym, *dates)
+    assert code == 0, err
+    return [(q["end"], q["known_via"], q["known_at"][:16]) for q in (r["quarters"][-1] for r in res)]
+
+
+FY23 = ("2023-12-31", "8-K Item 2.02 K4", "2024-02-08T16:05")
+K5 = ("K5", "2024-04-25", "8-K", "2.02,9.01", "2024-04-25T11:00:00.000Z")     # the Q1 2024 release, 07:00 ET
+Q1_RELEASE = ("2024-03-31", "8-K Item 2.02 K5", "2024-04-25T07:00")
+Q1_REPORT = ("2024-03-31", "10-Q A5", "2024-05-01T16:00")                     # accepted at the close: known from 05-02
+
+
+@pytest.mark.parametrize("own, dates, q1", [
+    ([K5], ["2024-04-24", "2024-04-25"], Q1_RELEASE),
+    ([], ["2024-05-01", "2024-05-02"], Q1_REPORT)])              # no release of its own before the 10-Q
+def test_a_late_release_for_the_prior_period_does_not_date_this_one(data_ws, cli, own, dates, q1):
+    # FY2023's release (L1) came on 2024-04-02, two days after Q1 2024 ended, and the 10-K on 04-05.
+    late = FILINGS[:3] + FILINGS[5:] + own + [("L1", "2024-04-02", "8-K", "2.02,9.01", "2024-04-02T12:00:00.000Z"),
+                                              ("A4", "2024-04-05", "10-K", "", "2024-04-05T20:30:00.000Z")]
+    assert _newest(data_ws, cli, "LATE", late, dates, k_filed="2024-04-05") == \
+        [("2023-12-31", "8-K Item 2.02 L1", "2024-04-02T08:00"), q1]
+
+
+@pytest.mark.parametrize("release, dates, q1", [
+    (K5, ["2024-04-24", "2024-04-25"], Q1_RELEASE),
+    # filed ten minutes after the 10-Q: P1 is then the only 8-K before the 10-Q, and still not the release
+    (("K5", "2024-05-01", "8-K", "2.02,9.01", "2024-05-01T20:10:00.000Z"), ["2024-05-01", "2024-05-02"], Q1_REPORT)])
+def test_a_preliminary_8k_is_not_the_release(data_ws, cli, release, dates, q1):
+    # Q1 2024: revenue ranges under Item 2.02 a week after the quarter ended (P1), ahead of the release
+    p1 = ("P1", "2024-04-08", "8-K", "2.02,9.01", "2024-04-08T12:00:00.000Z")
+    assert _newest(data_ws, cli, "PRE", FILINGS + [p1, release], dates) == [FY23, q1]
+
+
+def test_an_ordinary_quarter_keeps_its_release_date(data_ws, cli):
+    # around the release: an amended 10-K, an 8-K without Item 2.02, and an Item 2.02 8-K a week after the 10-Q
+    other = [("X1", "2024-04-23", "10-K/A", "", "2024-04-23T20:30:00.000Z"),
+             ("X2", "2024-04-29", "8-K", "5.07,7.01", "2024-04-29T20:30:00.000Z"),
+             ("X3", "2024-05-09", "8-K", "2.02,7.01", "2024-05-09T20:30:00.000Z")]
+    assert _newest(data_ws, cli, "ORD", FILINGS + [K5] + other, ["2024-04-24", "2024-04-25"]) == [FY23, Q1_RELEASE]
 
 
 # ---------------------------------------------------------------- real filers the plain path missed

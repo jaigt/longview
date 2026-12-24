@@ -14,9 +14,12 @@ How the EPS is built (SEC XBRL companyconcept + submissions):
 - A value is in the share units of the date it was first filed. Splits dated after that filing
   (from the price provider) convert it to today's units, which match the provider's split-adjusted,
   not dividend-adjusted, close.
-- A period's value is known from the acceptance time of its first filing, or from an earlier
-  earnings 8-K (Item 2.02) for the same period. Something accepted after 16:00 New York time counts
-  from the next session's close.
+- A period's value is known from the acceptance time of its first filing, or from the latest earnings
+  8-K (Item 2.02) filed after the period end and accepted before that filing; an earlier one may carry
+  preliminary figures. An 8-K filed no later than WITH_REPORT_DAYS after an earlier period's report is
+  that period's release and is passed over, and none is used when one follows the filing itself that
+  closely (the release came with the report): each choice dates a value late rather than early.
+  Something accepted after 16:00 New York time counts from the next session's close.
 - TTM is the latest four contiguous known quarters. If one is missing the TTM is unavailable for
   that date rather than built from older quarters, and so is a TTM whose newest quarter ended more
   than STALE_DAYS before the date. Zero or negative TTM EPS prints "n/m".
@@ -51,6 +54,7 @@ NINE_DAYS = (250, 290)
 FY_DAYS = (350, 380)
 STALE_DAYS = 225         # a 17-week quarter, the 90-day 10-K deadline and its 15-day extension
 EIGHT_K_WINDOW_DAYS = 100   # a first filing later than this after period end is a comparative, not the release
+WITH_REPORT_DAYS = 4        # a release that follows its 10-Q/10-K, not precedes it, is filed within this many days
 COVERAGE_NOTE = ("EDGAR XBRL history starts in 2009 (2011 for smaller filers), so no P/E before then; "
                  "foreign filers (20-F/40-F) are unsupported")
 
@@ -93,6 +97,7 @@ class Quarter:
 class Timing:
     accepted: Dict[str, dt.datetime]                      # accession -> acceptance time (UTC)
     eight_ks: List[Tuple[dt.datetime, dt.date, str]]      # Item 2.02 8-Ks: (accepted, filed, accession)
+    reports: List[Tuple[dt.datetime, dt.date, str]]       # 10-K/10-Qs, no amendments: (accepted, filed, period end)
 
 
 @dataclass
@@ -134,10 +139,16 @@ def first_filed(facts: List[Fact]) -> Dict[Tuple[dt.date, dt.date], Fact]:
 
 def timing_from_filings(filings: List[dict]) -> Timing:
     accepted = {f["accession"]: f["accepted"] for f in filings if f.get("accepted")}
-    eks = [(f["accepted"] or dt.datetime.combine(dt.date.fromisoformat(f["filed"]), dt.time(17, 30), ET).astimezone(UTC),
-            dt.date.fromisoformat(f["filed"]), f["accession"])
+
+    def when(f: dict) -> Tuple[dt.datetime, dt.date]:
+        filed = dt.date.fromisoformat(f["filed"])
+        return f["accepted"] or dt.datetime.combine(filed, dt.time(17, 30), ET).astimezone(UTC), filed
+
+    eks = [(*when(f), f["accession"])
            for f in filings if f["form"] == "8-K" and "2.02" in (f.get("items") or "").split(",")]
-    return Timing(accepted, sorted(eks))
+    reports = [(*when(f), f.get("report_date") or "")
+               for f in filings if f["form"] in DOMESTIC_PERIODIC and not f["form"].endswith("/A")]
+    return Timing(accepted, sorted(eks), sorted(reports))
 
 
 def close_time(d: dt.date) -> dt.datetime:
@@ -156,8 +167,14 @@ def _known(period_end: dt.date, f: Fact, timing: Timing) -> Tuple[dt.datetime, s
     t, via = _fact_known(f, timing)
     if (f.filed - period_end).days > EIGHT_K_WINDOW_DAYS:
         return t, via
-    for acc_t, filed, accn in timing.eight_ks:
-        if filed > period_end and acc_t < t:
+    grace = dt.timedelta(days=WITH_REPORT_DAYS)
+    if any(acc_t >= t and filed <= f.filed + grace for acc_t, filed, _ in timing.eight_ks):
+        return t, via
+    # a report with no period date counts as an earlier period's: the choice that dates the value later
+    after = max([period_end] + [filed + grace for acc_t, filed, end in timing.reports
+                                if acc_t < t and end < period_end.isoformat()])
+    for acc_t, filed, accn in reversed(timing.eight_ks):
+        if filed > after and acc_t < t:
             return acc_t, f"8-K Item 2.02 {accn}"
     return t, via
 
