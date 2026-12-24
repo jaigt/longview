@@ -176,3 +176,28 @@ def test_config_error_exits_2_through_the_cli(ws, capsys):
     _cfg(ws, portfolios={"default": {"active_target": 2}})
     assert main(["tracker", "--workspace", str(ws), "symbols"]) == 2
     assert "active_target" in capsys.readouterr().err
+
+
+def test_filings_symbols_skip_core_funds(ws):
+    from longview.data import filings as F
+    from longview.store import Workspace
+    _cfg(ws, core_symbols=["IDX1"], core_asset_types=["ETF"])
+    _holdings(ws, "sleeves:\n  core:\n    - {symbol: IDX1, shares: 1}\n    - {symbol: IDX2, shares: 1, role: core}\n"
+                  "    - {symbol: IDX3, shares: 1, asset_type: ETF}\n    - {symbol: FRN, shares: 1}\n    - {symbol: MMF, shares: 5}\n")
+    cfg = load_config(ws)
+    assert F.workspace_symbols(cfg, Workspace(cfg).load_levels()) == ["AAA", "BBB", "CCC", "FRN"]
+
+
+def test_unmapped_noncore_symbol_is_still_listed():
+    from longview.data import filings as F
+
+    class NoMap:
+        def cik(self, sym):
+            return None
+
+    class Log:
+        def add(self, *a, **k):
+            return None
+
+    res = F.recent_filings(NoMap(), ["FRN"], 3, None, __import__("datetime").date(2026, 3, 2), Log())
+    assert res["not_in_sec_map"] == ["FRN"]

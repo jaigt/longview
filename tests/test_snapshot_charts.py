@@ -215,3 +215,20 @@ def test_since_last_uses_stored_snapshots(ws, snap, capsys):
     svg = (run_charts(ws, capsys, D2) / "since-last.svg").read_text()
     ET.fromstring(svg)
     assert ">CCC<" in svg and "$72.00" in svg and "<polyline" in svg
+
+
+def test_held_pending_name_is_in_snapshot_and_allocation_chart(ws, snap, capsys):
+    import yaml
+    lv = yaml.safe_load((ws / "levels.yaml").read_text())
+    lv["names"]["DDD"] = {"name": "Delta", "type": "ADD", "bucket": "Deep", "sleeves": ["core"], "status": "pending"}
+    (ws / "levels.yaml").write_text(yaml.safe_dump(lv, sort_keys=False))
+    h = (ws / "holdings.yaml").read_text().replace("    - {symbol: MMF, shares: 50}\n",
+                                                   "    - {symbol: DDD, shares: 10, cost_basis: 20}\n    - {symbol: MMF, shares: 50}\n", 1)
+    (ws / "holdings.yaml").write_text(h)
+    s = snap(D1, {**CALM, "DDD": 25})
+    pf = next(iter(s["portfolios"].values()))
+    sl = pf["active"]["DDD"]["sleeves"]["core"]
+    assert sl["over_hard"] is True and sl["ceiling_hard"] == 0.10
+    assert "DDD" not in s["names"]
+    svg = (run_charts(ws, capsys, D1) / "allocation.svg").read_text()
+    assert ">DDD" in svg and "OVER HARD" in svg

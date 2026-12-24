@@ -337,3 +337,61 @@ def test_check_config_accepts_hyphenated_tickers(ws):
     from longview.config import load_config
     w = Workspace(load_config(ws))
     assert not [p for p in check_config(w, w.load_levels()) if "BRK-B" in p]
+
+
+# ---------------------------------------------------------------- pending names, empty sleeves
+def _empty_tables(out):
+    """Header rows of Markdown tables that no data row follows."""
+    lines = out.splitlines()
+    return [lines[i - 1] for i, ln in enumerate(lines)
+            if ln.startswith("|---") and (i + 1 >= len(lines) or not lines[i + 1].startswith("|"))]
+
+
+def _pend_ddd(ws):
+    lv = yaml.safe_load((ws / "levels.yaml").read_text())
+    lv["names"]["DDD"] = {"name": "Delta", "type": "ADD", "bucket": "Deep", "sleeves": ["core"], "status": "pending"}
+    (ws / "levels.yaml").write_text(yaml.safe_dump(lv, sort_keys=False))
+    (ws / "holdings.yaml").write_text(
+        (ws / "holdings.yaml").read_text().replace("    - {symbol: MMF, shares: 50}\n",
+                                                   "    - {symbol: DDD, shares: 10, cost_basis: 20}\n    - {symbol: MMF, shares: 50}\n", 1))
+
+
+def test_held_pending_name_is_sized_but_not_tracked(ws, run):
+    _pend_ddd(ws)
+    q = write_quotes(ws, "q.json", {**BASE, "DDD": 25})
+    _, out = run("render", "--quotes", q, "--date", "2026-03-02", "--json", str(ws / "o.json"))
+    res = result(ws)
+    w = res["sizing"]["core"]["weights"]["DDD"]
+    assert (w["ceiling_normal"], w["ceiling_hard"]) == (0.08, 0.10)
+    assert w["weight"] == pytest.approx(250 / (95 + 600 + 1000 + 250 + 50))
+    assert w["over_hard"] is True
+    assert "DDD" not in res["rows"]
+    held = out.split("| Held |")[1].split("#### ")[0]
+    assert "| DDD |" in held and "over hard ceiling" in held
+    assert "**DDD**" not in out and "DDD" not in out.split("#### Distance-to-trip")[1].split("| Held |")[0]
+
+
+def test_empty_sleeve_prints_one_line_and_no_empty_tables(ws, run):
+    lv = yaml.safe_load((ws / "levels.yaml").read_text())
+    lv["names"]["CCC"]["sleeves"] = lv["names"]["AAA"]["sleeves"] = ["core"]
+    (ws / "levels.yaml").write_text(yaml.safe_dump(lv, sort_keys=False))
+    (ws / "holdings.yaml").write_text(
+        "sleeves:\n  core:\n    - {symbol: AAA, shares: 1, cost_basis: 80}\n    - {symbol: CCC, shares: 2, cost_basis: 40}\n"
+        "  side:\n    - {symbol: IDX, shares: 10, cost_basis: 5, role: core}\n")
+    q = write_quotes(ws, "q.json", {**BASE, "IDX": 6})
+    _, out = run("render", "--quotes", q, "--date", "2026-03-02")
+    assert "Sleeve side acct: positions $60 (all core), cash $0\n" in out
+    assert "Distance-to-trip — side acct" not in out
+    assert "any add needs a sale" not in out.split("Sleeve side acct")[1].split("####")[0]
+    assert out.count("Ceiling base") == 1
+    assert _empty_tables(out) == []
+
+
+def test_sleeve_with_only_watch_names_keeps_trip_table_without_sizing_table(ws, run):
+    (ws / "holdings.yaml").write_text(
+        "sleeves:\n  core:\n    - {symbol: AAA, shares: 1, cost_basis: 80}\n  side:\n    - {symbol: IDX, shares: 10, cost_basis: 5, role: core}\n")
+    q = write_quotes(ws, "q.json", {**BASE, "IDX": 6})
+    _, out = run("render", "--quotes", q, "--date", "2026-03-02")
+    side = out.split("#### Distance-to-trip — side acct")[1].split("####")[0]
+    assert "**CCC**" in side and "Sleeve side acct: positions $60" in side and "| Held |" not in side
+    assert _empty_tables(out) == []

@@ -255,6 +255,9 @@ def compute(cfg: Config, levels: dict, quotes: dict, home: Dict[str, float], fx:
                      "alerts": alerts_by_sym.get(sym, []), "bid": q.get("bid"), "ask": q.get("ask"),
                      "volume": q.get("volume")}
 
+    # a pending name has a bucket, so it has ceilings even though it has no row, trip or levels
+    sized = {sym: r["bucket"] for sym, r in rows.items()}
+    sized.update({sym: n["bucket"] for sym, n in levels["names"].items() if n.get("status") == "pending"})
     sizing: Dict[str, dict] = {key: {} for key in cfg.sleeves}
     for key, sl in cfg.sleeves.items():
         pos = positions.get(key)
@@ -265,12 +268,12 @@ def compute(cfg: Config, levels: dict, quotes: dict, home: Dict[str, float], fx:
         core_mv = sum(h["mv"] for h in pos["names"].values() if h.get("role", "active") == "core")
         base = active_mv + pos["cash"]  # ceiling base: active positions + cash; core is excluded
         weights: Dict[str, dict] = {}
-        for sym, r in rows.items():
+        for sym, bucket in sized.items():
             held = pos["names"].get(sym)
             if not held or held.get("role", "active") == "core":
                 continue  # core positions get no ceilings
-            bk = cfg.buckets[r["bucket"]]
-            c = sl.ceilings.get(r["bucket"]) or {"normal": bk.normal, "hard": bk.hard}
+            bk = cfg.buckets[bucket]
+            c = sl.ceilings.get(bucket) or {"normal": bk.normal, "hard": bk.hard}
             w = held["mv"] / base if base else None
             weights[sym] = {"weight": w, "pct_of_sleeve_active": w, "mv": held["mv"], "qty": held["qty"], "avg": held["avg"],
                             "headroom_normal": max(0.0, c["normal"] * base - held["mv"]),
@@ -400,15 +403,21 @@ def render_markdown(res: dict, cfg: Config) -> str:
     out.extend(cands if cands else ["- none"])
 
     for key, sl in cfg.sleeves.items():
-        if not rows and not res["sizing"].get(key):
-            continue  # nothing to tabulate for this sleeve; empty_note above says why
-        out.append("")
-        out.append(f"#### Distance-to-trip — {sl.label}")
-        out.append("| Name | Type | Bucket | Spot | Δ day | Fair | vs fair | Nearest tier | Dist | Δ vs last | trip N/3 | Flag | Checklist |")
-        out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         sz = res["sizing"].get(key, {})
         weights = sz.get("weights", {})
         mine = {s: r for s, r in rows.items() if key in r["sleeves"]}
+        if not mine and not weights:
+            if sz:
+                s = sz["sleeve"]
+                kind = " (all core)" if sz["base"]["core"] and not sz["base"]["active"] else ""
+                out.append("")
+                out.append(f"Sleeve {sl.label}: positions {fmt_money(s['invested'],0)}{kind}, cash {fmt_money(s['cash'],0)}")
+            continue  # nothing to tabulate for this sleeve; empty_note above says why
+        if mine:
+            out.append("")
+            out.append(f"#### Distance-to-trip — {sl.label}")
+            out.append("| Name | Type | Bucket | Spot | Δ day | Fair | vs fair | Nearest tier | Dist | Δ vs last | trip N/3 | Flag | Checklist |")
+            out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for sym, r in sorted(mine.items(), key=lambda kv: (0 if "TRIPPED" in kv[1]["flags"] else 1, kv[1]["nearest"]["dist"] if kv[1]["nearest"] else 9)):
             n = r["nearest"]
             near = f"{n['name']} ≤ {fmt_level(n['level'])}" if n else "—"
@@ -436,9 +445,10 @@ def render_markdown(res: dict, cfg: Config) -> str:
         out.append(f"Sleeve {sl.label}: positions {fmt_money(s['invested'],0)}, cash {fmt_money(s['cash'],0)}" + (" — **$0 cash: any add needs a sale (construction constraint, not a price judgement)**" if s["cash"] < 1 else ""))
         out.append("")
         out.append(f"Ceiling base {fmt_money(b['ceiling_base'],0)} = active {fmt_money(b['active'],0)} + cash {fmt_money(b['cash'],0)}; core {fmt_money(b['core'],0)} is excluded. Weight = % of the ceiling base.")
-        out.append("")  # a Markdown table cannot start mid-paragraph
-        out.append("| Held | Weight | % of portfolio | Ceiling (normal / hard) | $ headroom to normal | Day P&L | Open P&L |")
-        out.append("|---|---|---|---|---|---|---|")
+        if weights:
+            out.append("")  # a Markdown table cannot start mid-paragraph
+            out.append("| Held | Weight | % of portfolio | Ceiling (normal / hard) | $ headroom to normal | Day P&L | Open P&L |")
+            out.append("|---|---|---|---|---|---|---|")
         for sym, w in sorted(weights.items(), key=lambda kv: -(kv[1].get("weight") or 0)):
             over = " **over hard ceiling — no adds, not a trim trigger**" if w["over_hard"] else ""
             conc = " **concentrated**" if w["concentrated"] else ""
