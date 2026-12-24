@@ -1,6 +1,6 @@
 {
   "name": "longview",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A long-term investing research workspace for your agent: daily brief, after-close watch, idea screens, a decision journal and a bull/bear/verifier review. Research only; it never places trades.",
   "repository": "https://github.com/jaigt/longview",
   "keywords": [
