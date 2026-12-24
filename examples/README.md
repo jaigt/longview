@@ -14,6 +14,8 @@ MSFT. Start with these:
 - [`levels.yaml`](sample-workspace/context/levels.yaml) and
   [`holdings.yaml`](sample-workspace/holdings.yaml), the two files the tracker reads
 
+Notes link to each other with `[[wikilinks]]`, which Obsidian follows and GitHub shows as plain text.
+
 Left out to keep the repository small: the SEC and price cache, the logs, and all of the evidence log
 except the entries these files cite or the brief's numbers are checked against. The SEC contact line in
 `longview.yaml` is back to its placeholder, so set your own before running `longview daily` here.

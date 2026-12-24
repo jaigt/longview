@@ -95,8 +95,9 @@ What differs in Codex:
 
 ### Claude Cowork
 
-Cowork does not install plugins that carry a `bin/` folder, so it gets its own build: the same skills,
-a wheel of the CLI, and a `longview-cli` skill that installs that wheel inside the session.
+This build has not been run inside Cowork yet. Cowork does not install plugins that carry a `bin/`
+folder, so it gets its own build: the same skills, a wheel of the CLI, and a `longview-cli` skill that
+installs that wheel inside the session.
 
 ```
 uv run python adapters/cowork/build.py        # writes dist/longview.plugin
