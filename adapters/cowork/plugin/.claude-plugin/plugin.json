@@ -1,6 +1,6 @@
 {
   "name": "longview",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "A long-term investing research workspace: daily brief, idea screens, a decision journal and a bull/bear/verifier review, with the longview CLI bundled as a wheel. Research only; it never places trades.",
   "repository": "https://github.com/jaigt/longview",
   "keywords": ["investing", "research", "journal", "sec-edgar"]
