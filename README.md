@@ -189,16 +189,17 @@ permissions` prints them):
 
 - allowed: the `longview` commands the brief uses (`daily`, `validate`, `status`, `journal due`,
   `tracker check|symbols|render|reset-clock`, `edgar`, `valuation`, `screen`, `quotes fetch`,
-  `snapshot diff`), edits under `briefs/`, `research/`, `context/` and `journal/`, WebSearch to say
-  why a name moved, and WebFetch of sec.gov pages only (`--no-web` denies both);
-- denied: `longview init`, `tracker set`, `tracker clock`, `tracker render --commit`,
-  `--accept-alerts-log` and `schedule`; edits to the levels, prose, holdings and bench files,
-  `longview.yaml`, `alerts-log.md`, `AGENTS.md`, `conventions.md` and `state/`, so nothing read on the
-  web can change a level, a fair value or a position.
+  `snapshot diff`), edits under `briefs/`, `research/` and `journal/` and to the research queue and
+  known data gaps, WebSearch to say why a name moved, and sec.gov pages (`--no-web` denies both);
+- denied: `longview init`, `tracker set`, `tracker clock`, `tracker render --commit` or `--json`,
+  `--accept-alerts-log` and `schedule`; edits to the other context files, holdings, `longview.yaml`,
+  `alerts-log.md`, `conventions.md`, `state/` and any `CLAUDE.md`, `AGENTS.md` or `.claude/`, so a
+  page read on the web cannot change a number or the rules later sessions read.
 
-Deny rules win over any allow, your own included. Two limits remain: `dontAsk` allows reads and
-read-only shell commands, and your own `~/.claude/settings.json` allow rules apply too, so keep those
-narrow. Each run uses your Claude account like any other session.
+Deny rules win over any allow, your own included, and the CLI refuses the denied commands itself
+during the run (`LONGVIEW_UNATTENDED`). Two limits remain: `dontAsk` allows reads and read-only shell
+commands, and your own `~/.claude/settings.json` allow rules apply too, so keep those narrow.
+Each run uses your Claude account like any other session.
 
 ## Changing the method
 

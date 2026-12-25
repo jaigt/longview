@@ -76,13 +76,14 @@ These keep the brief short and true:
 ## 4. Bookkeeping: make the carve-outs, propose the rest
 
 Make without asking what `AGENTS.md` lists as carve-outs: close a falsified or uncontested review,
-delete a number restated outside its home, work a queue item that reaches age 3, log the pass and
-reset the clock for a tier at `trip 3/3`, reconcile holdings to a broker file. Age each open
+delete a number restated outside its home, work a queue item that reaches age 3 (or the brief its
+window names), log the pass and reset the clock for a tier at `trip 3/3`, reconcile holdings to a
+broker file, keep the bench roster. Age each open
 research-queue item by one, once per session (a re-run of the same brief does not age it again). Each
 change gets one line after the record block (Housekeeping: what changed, under which rule), plus the
 Research queue line.
 
-Anything structural (a position, a level, a fair value, a new journal entry, a roster change) you
+Anything structural (a position, a watchlist name, a level, a fair value, a new journal entry) you
 propose as a call with drafted wording. You do not make it.
 
 ## 5. Research goes in a note
@@ -109,3 +110,12 @@ When the scheduler has already run `longview daily` for today (the prompt says s
 shows today's daily as ok and the brief exists), skip step 1 and start from the brief.
 Never ask and never invent a value: a failed fetch is reported as a failure. Never set `model_free`;
 that flag is for days the person runs `longview daily --model-free` with no agent at all.
+
+The run has a fixed permission list, because nobody is watching it and it reads the web. It can write
+the brief, research notes, journal entries, `context/research-queue.md` and
+`context/known-data-gaps.md`, run `longview tracker reset-clock`, search the web and read sec.gov
+pages. Everything else is denied: the watchlist, the bench, holdings, levels and a reopen price among
+them. When a carve-out calls for one of those, do not retry or work around the denial. Write one
+Housekeeping line saying what is owed and under which rule, and the next session with the person makes
+it. A tier at `trip 3/3` still gets its journal pass and its clock reset; the reopen price goes in the
+brief as a call. Run `longview` commands as written, without redirecting their output.

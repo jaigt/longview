@@ -51,7 +51,7 @@ def test_launchd_plist_parses_and_calls_the_runner_on_weekdays(ws, tmp_path):
     plists = {path.name: plistlib.loads(text.encode()) for path, text in p["files"].items()}
     brief = next(v for k, v in plists.items() if ".brief." in k)
     assert brief["ProgramArguments"] == ["/opt/lv/bin/longview", "schedule", "run", "brief", "--workspace",
-                                         str(ws.resolve()), "--agent", "claude"]
+                                         str(ws.resolve()), "--agent", "claude", "--web"]
     assert [(c["Weekday"], c["Hour"], c["Minute"]) for c in brief["StartCalendarInterval"]] == \
         [(d, 7, 0) for d in range(1, 6)]
     assert brief["WorkingDirectory"] == str(ws.resolve()) and brief["RunAtLoad"] is False
@@ -145,7 +145,57 @@ def test_agent_rules_parse_and_no_rule_is_both_allowed_and_denied(ws):
     rules = S.agent_settings(cfg)["permissions"]
     for f in ("context/levels.yaml", "context/watch-config.md", "holdings.yaml", "context/bench.md"):
         assert f"Edit(./{f})" in rules["deny"], f
-    assert "Edit(./context/**)" in rules["allow"] and "Edit(./briefs/**)" in rules["allow"]
+    assert "Edit(./briefs/**)" in rules["allow"]
+
+
+def test_context_edits_are_the_two_bookkeeping_files_and_instruction_files_are_denied(ws):
+    rules = S.agent_settings(load_config(ws))["permissions"]
+    edits = [r for r in rules["allow"] if r.startswith("Edit(./context")]
+    assert edits == ["Edit(./context/research-queue.md)", "Edit(./context/known-data-gaps.md)"]
+    assert not [r for r in rules["allow"] if "context/**" in r or r == "Edit(./**)"]
+    for rule in ("Edit(./**/CLAUDE.md)", "Edit(./**/CLAUDE.local.md)", "Edit(./**/AGENTS.md)",
+                 "Edit(./**/.claude/**)", "Edit(./AGENTS.md)", "Edit(./.mcp.json)"):
+        assert rule in rules["deny"], rule
+
+
+def test_a_notes_folder_outside_the_workspace_gets_its_own_instruction_file_denies(ws, tmp_path):
+    raw = yaml.safe_load((ws / "longview.yaml").read_text())
+    raw["paths"]["research"] = "../shared/research"
+    (ws / "longview.yaml").write_text(yaml.safe_dump(raw))
+    rules = S.agent_settings(load_config(ws))["permissions"]
+    shared = (tmp_path / "shared" / "research").resolve()
+    assert f"Edit(/{shared}/**)" in rules["allow"]
+    assert f"Edit(/{shared}/**/CLAUDE.md)" in rules["deny"] and f"Edit(/{shared}/**/AGENTS.md)" in rules["deny"]
+
+
+@pytest.mark.parametrize("cmd", [
+    "longview tracker render --json context/levels.yaml", "longview tracker --workspace . render --commit",
+    "longview tracker render --commit", "longview validate --accept-alerts", "longview daily --offline-quotes x.json",
+    "longview status > context/philosophy.md", "longview status >> context/watchlist.md",
+    "LONGVIEW_UNATTENDED= longview daily", "env -u LONGVIEW_UNATTENDED longview daily",
+    "env -i longview daily", "unset LONGVIEW_UNATTENDED", "longview schedule run brief",
+])
+def test_bash_denies_cover_the_obvious_forms(ws, cmd):
+    denies = [r for r in S.agent_settings(load_config(ws))["permissions"]["deny"] if r.startswith("Bash(")]
+    assert [r for r in denies if _matches(r, cmd)], cmd
+
+
+@pytest.mark.parametrize("cmd", [
+    "longview daily", "longview daily --no-commit", "longview tracker render",
+    "longview validate --brief briefs/brief-2026-03-02.md", "longview quotes fetch ABC --json",
+    "longview tracker reset-clock ABC t1", "longview snapshot diff --json",
+])
+def test_bash_denies_leave_the_brief_commands_alone(ws, cmd):
+    denies = [r for r in S.agent_settings(load_config(ws))["permissions"]["deny"] if r.startswith("Bash(")]
+    assert not [r for r in denies if _matches(r, cmd)], cmd
+
+
+@pytest.mark.parametrize("platform", ["launchd", "systemd", "cron"])
+@pytest.mark.parametrize("web", [True, False])
+def test_install_writes_an_explicit_web_flag_into_every_brief_job(ws, tmp_path, platform, web):
+    p = _plan(ws, platform, tmp_path, agent="claude", web=web)
+    brief = [t for f, t in p["files"].items() if platform == "cron" or ("brief" in f.name and f.suffix != ".timer")]
+    assert brief and all(("--web" in t) is web and ("--no-web" in t) is not web for t in brief)
 
 
 def test_agent_rules_follow_the_workspace_paths(ws, tmp_path):
@@ -193,7 +243,7 @@ def test_install_auto_schedules_the_agent_when_claude_is_on_path(ws, tmp_path, c
     code, job = _install_one(ws, tmp_path)
     out = capsys.readouterr().out
     assert code == 0 and job["ProgramArguments"][3] == "brief"
-    assert job["ProgramArguments"][-2:] == ["--agent", CLAUDE]
+    assert job["ProgramArguments"][-3:] == ["--agent", CLAUDE, "--web"]
     assert job["EnvironmentVariables"]["PATH"].split(":")[1] == "/opt/cc/bin"
     assert (f"morning job: longview daily, then the morning-brief skill headless with {CLAUDE} (web search on, "
             "pages fetched from sec.gov only); --agent off schedules the tables only") in out
@@ -228,11 +278,11 @@ def test_install_explicit_claude_must_exist_and_other_agents_are_refused(ws, tmp
     assert "only `claude` is supported" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("flags,web", [([], True), (["--web"], True), (["--no-web"], False)])
-def test_run_brief_web_follows_the_flags_and_old_job_files_get_web(ws, monkeypatch, flags, web):
+@pytest.mark.parametrize("flags,web", [([], False), (["--web"], True), (["--no-web"], False)])
+def test_run_brief_web_is_off_unless_the_job_passes_web(ws, monkeypatch, flags, web):
     seen = {}
 
-    def fake(self, cmd, timeout):
+    def fake(self, cmd, timeout, env=None):
         if cmd[1] == "-p":
             seen["rules"] = _settings(cmd)
         elif cmd[3] == "daily":
@@ -249,11 +299,12 @@ def test_run_brief_web_follows_the_flags_and_old_job_files_get_web(ws, monkeypat
 # ---------------------------------------------------------------- runner
 class FakeSteps:
     def __init__(self, codes=None, on_call=None):
-        self.codes, self.calls, self.on_call = codes or {}, [], on_call
+        self.codes, self.calls, self.on_call, self.envs = codes or {}, [], on_call, {}
 
-    def __call__(self, cmd, timeout):
+    def __call__(self, cmd, timeout, env=None):
         name = "agent" if cmd[1] == "-p" else cmd[3]
         self.calls.append(name)
+        self.envs[name] = env
         if self.on_call:
             self.on_call(name)
         return self.codes.get(name, 0)
@@ -275,6 +326,17 @@ def test_runner_brief_runs_daily_then_agent_then_the_check(ws):
     assert line["job"] == "scheduled-brief" and line["exit"] == 0
     assert line["stages"] == {"daily": "ok", "agent": "ok", "check": "ok"}
     assert (ws / "state" / "logs" / "2026-03-02-brief.log").exists()
+    # only the agent step carries the CLI's unattended guard, pinned to this workspace
+    assert steps.envs == {"daily": None, "agent": {"LONGVIEW_UNATTENDED": str(ws.resolve())}, "validate": None}
+
+
+def test_the_agent_step_environment_adds_to_the_inherited_one(ws, monkeypatch):
+    monkeypatch.delenv("LONGVIEW_UNATTENDED", raising=False)
+    probe = [S.sys.executable, "-c", "import os, sys; sys.exit(0 if os.environ.get('LONGVIEW_UNATTENDED') == 'x' "
+             "and os.environ.get('PATH') else 3)"]
+    runner = S.Runner(ws, "watch", today=MONDAY, notifier=lambda t, m: None)
+    assert runner._subprocess(probe, 30, {"LONGVIEW_UNATTENDED": "x"}) == 0
+    assert runner._subprocess(probe, 30) == 3
 
 
 def test_runner_failure_is_logged_and_noticed(ws):

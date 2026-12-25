@@ -18,9 +18,12 @@ the same quotes and state files, so no two run at once. A job that cannot take t
 LOCK_WAIT seconds fails and says so.
 
 The agent run never bypasses permission checks. It runs in `dontAsk` mode with the rules from
-agent_settings(): the longview commands the morning brief uses, edits only inside the workspace's notes
-folders, never to the files that hold the numbers (levels, prose, holdings, bench), and WebSearch plus
-WebFetch of sec.gov pages unless --no-web was given.
+agent_settings(): the longview commands the morning brief uses, edits only to the briefs, research and
+journal folders and the two context files the brief keeps (research queue, known data gaps), never to
+the files that hold the numbers or the rules later sessions read, and WebSearch plus WebFetch of sec.gov
+pages only when `schedule run` is given --web (install writes --web or --no-web into every job).
+The agent step also gets LONGVIEW_UNATTENDED in its environment, and the CLI itself then refuses the
+operations listed in unattended.py.
 """
 from __future__ import annotations
 
@@ -38,6 +41,7 @@ from typing import Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape
 
 from .config import Config, ConfigError, find_workspace, load_config, load_notes_config
+from .unattended import ENV as UNATTENDED_ENV
 
 JOBS = ("daily", "brief", "watch")
 LOCK_WAIT = 900                      # seconds a job waits for another run in the same workspace
@@ -46,7 +50,7 @@ LOG_KEEP_DAYS = 60
 MARKET_TZ = "America/New_York"
 AGENT_PROMPT = ("/longview:morning-brief This is an unattended scheduled run. `longview daily` already ran "
                 "for today and wrote the brief; do not run it again unless the brief is missing. Never ask "
-                "and never invent a value.")
+                "and never invent a value. Run longview commands as written, without redirecting their output.")
 
 # The narrowest rules the morning brief needs. `dontAsk` denies anything not allowed here (or by the
 # person's own settings); deny rules win over any allow, so the denials below also hold against a broad
@@ -62,7 +66,16 @@ AGENT_DENY_BASH = [
     "Bash(longview * --accept-alerts-log*)", "Bash(longview tracker clock *)", "Bash(longview init *)",
     "Bash(longview tracker render * --commit*)", "Bash(longview schedule *)",
     "Bash(longview tracker set *)", "Bash(longview tracker * set *)",
+    # Option names anywhere in the command, whatever comes before them.
+    "Bash(longview *--commit*)", "Bash(longview *--accept*)", "Bash(longview tracker *--json*)",
+    "Bash(longview daily *--offline-quotes*)",
+    # A redirect would write a file the Edit denies cover; clearing the variable would drop the CLI's guard.
+    "Bash(longview *>*)", f"Bash(*{UNATTENDED_ENV}*)", "Bash(env *)", "Bash(unset *)",
 ]
+# Edits the brief's bookkeeping makes outside its own folders: queue ages and items, and logged data gaps.
+CONTEXT_EDITS = ["context/research-queue.md", "context/known-data-gaps.md"]
+# Files later sessions load as instructions or configuration, at any depth (Claude Code reads nested ones).
+INSTRUCTION_FILES = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"]
 WEB_TOOLS = ["WebSearch", "WebFetch"]
 # Fetching any page would let a planted page send workspace data out in a URL; dontAsk denies the rest.
 WEB_ALLOW = ["WebSearch", "WebFetch(domain:sec.gov)", "WebFetch(domain:www.sec.gov)"]
@@ -105,10 +118,17 @@ def agent_settings(cfg: Optional[Config] = None, web: bool = True) -> dict:
     allow = list(AGENT_ALLOW_BASH)
     for key in ("briefs", "research", "journal"):
         allow += _edit_rule(root, paths[key], tree=True)
-    allow += _edit_rule(root, Path("context"), tree=True)
+    for name in CONTEXT_EDITS:
+        allow += _edit_rule(root, Path(name))
     deny = list(AGENT_DENY_BASH)
-    for name in ("longview.yaml", "AGENTS.md", "conventions.md"):
+    for name in ("longview.yaml", "AGENTS.md", "conventions.md", ".mcp.json"):
         deny += _edit_rule(root, Path(name))
+    deny += [f"Edit(./**/{name})" for name in INSTRUCTION_FILES] + ["Edit(./**/.claude/**)"]
+    for key in ("briefs", "research", "journal"):   # a notes folder outside the workspace needs its own
+        for rule in _edit_rule(root, paths[key], tree=True):
+            if not rule.startswith("Edit(./"):
+                base = rule[:-len("/**)")]
+                deny += [f"{base}/**/{name})" for name in INSTRUCTION_FILES] + [f"{base}/**/.claude/**)"]
     deny += _edit_rule(root, paths["state"], tree=True)
     # The files that hold the numbers: changing them is confirm-first, and with web lookups on, a page
     # carrying planted instructions must not be able to reach them.
@@ -201,12 +221,13 @@ class Runner:
         with open(self.log_path, "a") as f:
             f.write(text)
 
-    def _subprocess(self, cmd: List[str], timeout: int) -> int:
+    def _subprocess(self, cmd: List[str], timeout: int, env: Optional[Dict[str, str]] = None) -> int:
         self.logs.mkdir(parents=True, exist_ok=True)
         with open(self.log_path, "a") as f:
             try:
                 return subprocess.run(cmd, cwd=self.root, stdout=f, stderr=subprocess.STDOUT,
-                                      stdin=subprocess.DEVNULL, timeout=timeout).returncode
+                                      stdin=subprocess.DEVNULL, timeout=timeout,
+                                      env={**os.environ, **env} if env else None).returncode
             except subprocess.TimeoutExpired:
                 f.write(f"\n[timed out after {timeout}s]\n")
                 return 124
@@ -214,11 +235,11 @@ class Runner:
                 f.write(f"\n[could not start: {e}]\n")
                 return 127
 
-    def step(self, name: str, cmd: List[str], timeout: int) -> bool:
+    def step(self, name: str, cmd: List[str], timeout: int, env: Optional[Dict[str, str]] = None) -> bool:
         stamp = dt.datetime.now().isoformat(timespec="seconds")
         shown = [c if len(c) < 200 else c[:60] + "…" for c in cmd]
         self._write(f"\n== {stamp} {name}: {shlex.join(shown)}\n")
-        code = self.run_cmd(cmd, timeout)
+        code = self.run_cmd(cmd, timeout, env) if env else self.run_cmd(cmd, timeout)
         self.steps[name] = "ok" if code == 0 else f"failed: exit {code}"
         self._write(f"== {name} exit {code}\n")
         return code == 0
@@ -271,7 +292,8 @@ class Runner:
         if not self.agent:
             self.steps["agent"] = "failed: no agent command configured"
             return
-        self.step("agent", agent_command(self.agent, self.web, self.cfg), STEP_TIMEOUT["agent"])
+        self.step("agent", agent_command(self.agent, self.web, self.cfg), STEP_TIMEOUT["agent"],
+                  env={UNATTENDED_ENV: str(self.root)})
         if brief and brief.exists():
             self.step("check", _longview_cmd("validate", *ws, "--brief", str(brief)), STEP_TIMEOUT["check"])
         else:
@@ -387,7 +409,7 @@ def plan(root: Path, platform: str, *, longview: str, morning: Optional[str], wa
     def args_for(job: str) -> List[str]:
         a = [longview, "schedule", "run", job, "--workspace", str(root)]
         if job == "brief":
-            a += ["--agent", agent or "claude"] + ([] if web else ["--no-web"])
+            a += ["--agent", agent or "claude", "--web" if web else "--no-web"]
         return a
 
     files: Dict[Path, str] = {}
@@ -506,11 +528,11 @@ def add_commands(top, ws_help: str) -> None:
     r.add_argument("job", choices=JOBS)
     r.add_argument("--workspace", default=argparse_suppress(), help=ws_help)
     r.add_argument("--agent", help="brief: the agent command to run headless (default: claude)")
-    r.add_argument("--no-web", dest="web", action="store_false", help="brief: deny WebSearch and WebFetch "
-                   "in the agent run (default: WebSearch, and WebFetch of sec.gov only)")
-    # Job files written before web lookups became the default pass --web; it stays accepted.
-    r.add_argument("--web", dest="web", action="store_true", help=argparse_suppress())
-    r.set_defaults(web=True)
+    # Off unless asked for: a job file written when web was opt-in passes neither flag and stays off.
+    r.add_argument("--web", dest="web", action="store_true", help="brief: allow WebSearch, and WebFetch of "
+                   "sec.gov only, in the agent run (default: off; install writes --web or --no-web)")
+    r.add_argument("--no-web", dest="web", action="store_false", help="brief: deny WebSearch and WebFetch")
+    r.set_defaults(web=False)
     i = sub.add_parser("install", help="render launchd, systemd or cron files and print how to load them; "
                        "writes only with --write, loads only with --load")
     i.add_argument("--workspace", default=argparse_suppress(), help=ws_help)
@@ -581,6 +603,10 @@ def run_schedule(args) -> int:
               "prompted); deny rules win over any allow, including your own. "
               + ("WebSearch is allowed and WebFetch only for sec.gov; `install --no-web` denies both."
                  if args.web else "WebSearch and WebFetch are denied (--no-web)."))
+        print(f"The run also sets {UNATTENDED_ENV}, and the CLI then refuses init, schedule install|run, tracker "
+              "set|clock, tracker render --commit, --accept-alerts-log, a non-dry-run watch, snapshot writes, "
+              "daily --offline-quotes, another workspace, and any --json or --out path that is not a new file "
+              "under the state folder.")
         return 0
     root = _root(args)
     if args.cmd == "run":

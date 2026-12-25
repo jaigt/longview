@@ -21,6 +21,7 @@ from . import tracker as T
 from .config import ConfigError, find_workspace, load_config
 from .daily import add_commands as add_daily_commands
 from .store import Workspace
+from .unattended import refusal
 from .workspace_cli import add_commands as add_workspace_commands
 
 
@@ -61,8 +62,17 @@ def _session(args) -> Optional[str]:
     return T.quotes_session(args.quotes)
 
 
+class Parser(argparse.ArgumentParser):
+    """No abbreviated options: the unattended run's deny rules match options as written, so `--comm`
+    must not mean `--commit`. add_subparsers() builds every subparser with this class too."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("allow_abbrev", False)
+        super().__init__(*args, **kwargs)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="longview")
+    ap = Parser(prog="longview")
     top = ap.add_subparsers(dest="group", required=True)
     add_workspace_commands(top, WS_HELP)  # init, validate, journal (they set args.run)
     add_daily_commands(top, WS_HELP)      # daily
@@ -450,6 +460,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                                          "valuation": run_valuation, "snapshot": run_snapshot,
                                          "charts": run_charts}[args.group]
     try:
+        refused = refusal(args)
+        if refused:
+            print(f"error: {refused}", file=sys.stderr)
+            return 2
         return run(args)
     except ConfigError as e:
         print(f"error: {e}", file=sys.stderr)
