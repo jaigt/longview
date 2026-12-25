@@ -179,13 +179,15 @@ class _Splits:
         return iter(self._items)
 
 
-def _stub_yf(monkeypatch, rows, splits=(), session_end=None):
+def _stub_yf(monkeypatch, rows, splits=(), session_end=None, regular=None):
     calls = []
 
     class Ticker:
         def __init__(self, sym):
             self.sym = sym
             self.history_metadata = {"currentTradingPeriod": {"regular": {"end": session_end}}} if session_end else {}
+            if regular:
+                self.history_metadata["regularMarketPrice"], self.history_metadata["regularMarketTime"] = regular
             self.splits = _Splits(list(splits))
 
         def history(self, **kw):
@@ -210,6 +212,27 @@ def test_yfinance_adapter_marks_the_open_session_incomplete(monkeypatch):
     assert kw["auto_adjust"] is False and kw["prepost"] is False and kw["interval"] == "1d"
     settled = YFinanceProvider(now=lambda: dt.datetime(2026, 3, 4, 16, 25, tzinfo=ny))
     assert settled.daily_bars("AAA", dt.date(2026, 3, 1), dt.date(2026, 3, 4))[-1].complete
+
+
+def test_yfinance_blank_row_takes_the_regular_market_price_of_that_day_only(monkeypatch):
+    from zoneinfo import ZoneInfo
+    from longview.data.prices import YFinanceProvider
+    ny = ZoneInfo("America/New_York")
+    at = lambda d, h, m=0: dt.datetime(2026, 12, d, h, m, tzinfo=ny)
+    rows = [(at(23, 0), 460.21), (at(24, 0), float("nan"))]
+
+    def last(now, price, stamp, session_end=at(24, 13)):
+        _stub_yf(monkeypatch, rows, session_end=session_end, regular=(price, stamp))
+        b = YFinanceProvider(now=lambda: now).daily_bars("MSFT", dt.date(2026, 12, 21), dt.date(2026, 12, 25))[-1]
+        return b.date.day, b.close, b.complete
+
+    assert last(at(24, 20), 466.63, at(24, 13)) == (24, 466.63, True)
+    assert last(at(24, 20), 466.63, at(24, 13).timestamp()) == (24, 466.63, True)        # epoch seconds
+    assert last(at(28, 8), 466.63, at(24, 13), at(28, 16)) == (24, 466.63, True)         # Yahoo on to the next session
+    assert last(at(24, 11), 465.0, at(24, 11)) == (24, 465.0, False)                     # still trading: not a close
+    assert last(at(24, 20), 460.21, at(23, 16)) == (23, 460.21, True)                    # another day's price
+    assert last(at(24, 20), None, at(24, 13)) == (23, 460.21, True)
+    assert last(at(24, 20), 466.63, None) == (23, 460.21, True)
 
 
 def test_yfinance_adapter_splits_and_missing_package(monkeypatch):

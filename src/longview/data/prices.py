@@ -12,7 +12,7 @@ import logging
 import math
 import re
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 from ..config import ConfigError
 
@@ -107,6 +107,16 @@ class YFinanceProvider(PriceProvider):
             return dt.datetime.fromtimestamp(end, dt.timezone.utc)
         return end.to_pydatetime() if hasattr(end, "to_pydatetime") else end
 
+    @staticmethod
+    def _regular_price(meta: dict, tz) -> Optional[Tuple[dt.date, float]]:
+        """The last regular-session price and its exchange date, or None."""
+        price, at = meta.get("regularMarketPrice"), meta.get("regularMarketTime")
+        if isinstance(at, (int, float)):
+            at = dt.datetime.fromtimestamp(at, dt.timezone.utc)
+        if not isinstance(price, (int, float)) or math.isnan(price) or not hasattr(at, "astimezone") or tz is None:
+            return None
+        return at.astimezone(tz).date(), float(price)
+
     def daily_bars(self, symbol, start, end):
         try:
             return self._bars(symbol, symbol, start, end)
@@ -135,11 +145,16 @@ class YFinanceProvider(PriceProvider):
             raise ProviderError(f"{symbol}: yfinance returned no daily bars for {start}..{end}")
         now = self._now()
         sess_end = self._session_end(meta)
+        regular = self._regular_price(meta, h.index[-1].tzinfo)
         bars: List[Bar] = []
         for ts, close in zip(h.index, h["Close"]):
-            if close is None or (isinstance(close, float) and math.isnan(close)):
-                continue
             d = ts.date()
+            if close is None or math.isnan(close):
+                # Yahoo blanks the newest row for hours after some closes; the same response still
+                # carries that session's price, dated.
+                if regular is None or regular[0] != d:
+                    continue
+                close = regular[1]
             if sess_end is not None:
                 complete = not (d >= sess_end.date() and now < sess_end + self.SETTLE)
             else:  # no session info: treat a bar dated today (exchange time) as unfinished until 16:20
