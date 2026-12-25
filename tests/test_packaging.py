@@ -221,7 +221,10 @@ def test_guard_covers_every_tool_of_a_broker_server(workspace, plugin_root, serv
     ("mcp__github__cancel_workflow_run", False), ("mcp__github__submit_pending_pull_request_review", False),
     ("mcp__maps__maps_place_details", False), ("mcp__x__execute", True), ("mcp__x__cancel_all", True),
     ("mcp__x__execute_strategy", True), ("mcp__x__submit_payment", True), ("mcp__x__check_and_submit_order", True),
-    ("mcp__schwab__cancel_workflow_run", True),
+    ("mcp__schwab__cancel_workflow_run", True), ("mcp__orders-api__execute_plan", True),
+    ("mcp__my_portfolio__submit_review", True), ("mcp__x__close_all", True), ("mcp__x__closeAll", True),
+    ("mcp__playwright__browser_close", False), ("mcp__github__close_issue", False),
+    ("mcp__x__get_close_price", False), ("mcp__x__get_previous_close", False),
 ])
 def test_guard_on_servers_that_are_not_brokers(workspace, plugin_root, tool, denied):
     assert guard(tool, workspace, plugin_root) == denied, tool

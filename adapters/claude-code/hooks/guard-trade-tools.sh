@@ -39,7 +39,8 @@ broker='schwab|alpaca|ibkr|robinhood|fidelity|webull|tastywork|coinbase|kraken|b
 # On a server that does not look like a broker the matcher's general verbs (cancel, submit, place,
 # execute, transfer) also catch tools that have nothing to do with money (cancel_workflow_run,
 # maps_place_details, execute_query). Those pass when the name has no finance word and names something
-# besides the verb; a bare `execute` or `cancel_all` could be anything and stays refused.
+# besides the verb; a bare `execute` or `cancel_all` could be anything and stays refused. The server's
+# name counts too: `execute_plan` on a server called `orders` is refused.
 finance='buy|sell|order|trad|rebalanc|portfolio|position|stock|share|equit|option|bracket|(^|_)oco(_|$)|stop_?loss|margin|liquidat|exercis|cash|fund|money|securit|holding|account|quote|ticker|symbol|price|market|crypto|coin|wire|payment|strateg|backtest|allocation'
 generic='execute|submit|place|cancel|transfer|withdraw|deposit|short|send|close|run|do|all|everything|now|batch|bulk|mass|auto|multi|pending|quick'
 
@@ -48,7 +49,7 @@ if printf '%s' "$name" | grep -Eq "$readonly_prefix"; then
     exit 0
   fi
 fi
-if ! printf '%s' "$server" | grep -Eq "$broker" && ! printf '%s' "$name" | grep -Eq "$finance" \
+if ! printf '%s' "$server" | grep -Eq "$broker" && ! printf '%s' "${server}_${name}" | grep -Eq "$finance" \
    && [ -n "$(printf '%s' "$name" | tr '_' '\n' | grep -Evx "$generic" | head -n 1)" ]; then
   exit 0
 fi
