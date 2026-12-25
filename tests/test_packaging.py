@@ -4,6 +4,7 @@ The hooks are run with a stand-in `bin/longview` (CLAUDE_PLUGIN_ROOT points at a
 tests check their wiring, not the CLI they call."""
 import json
 import os
+import re
 import stat
 import subprocess
 import tomllib
@@ -140,6 +141,90 @@ def _denied(out):
 def test_guard_denies_by_default(workspace, plugin_root, tool):
     code, out, _ = hook("guard-trade-tools.sh", {"cwd": str(workspace), "tool_name": tool}, plugin_root)
     assert code == 0 and _denied(out), tool
+    assert guard(tool, workspace, plugin_root), tool      # and the hooks.json matcher lets it reach the script
+
+
+def _guard_matcher():
+    cfg = json.loads((REPO / "adapters" / "claude-code" / "hooks.json").read_text())
+    [group] = [g for g in cfg["hooks"]["PreToolUse"] if "guard-trade-tools.sh" in g["hooks"][0]["command"]]
+    return re.compile(group["matcher"])
+
+
+def guard(tool, workspace, plugin_root):
+    """True when Claude Code would refuse the call: the hooks.json matcher fires on the full tool name
+    (searched, as Claude Code tests it) and the script then denies."""
+    if not _guard_matcher().search(tool):
+        return False
+    code, out, _ = hook("guard-trade-tools.sh", {"cwd": str(workspace), "tool_name": tool}, plugin_root)
+    assert code == 0
+    return _denied(out)
+
+
+READ_TOOLS = [
+    "get_closed_positions", "list_closed_positions", "get_closed_orders", "get_order", "get_order_by_id", "get_trade",
+    "get_trade_confirmations", "get_buying_power", "get_exercised_options", "get_liquidation_value", "get_close_price",
+    "get_previous_close", "get_daily_close", "get_account_positions", "get_positions", "get_option_positions",
+    "get_position", "get_portfolio_history", "get_orders", "get_open_orders", "get_open_positions", "get_open_position",
+    "list_open_orders", "get_order_history", "get_portfolio_summary", "list_trades", "analyze_portfolio",
+    "get_transactions", "get_balances", "get_quotes", "get_price_history", "get_market_hours", "get_movers",
+    "get_fundamentals", "list_accounts", "get_auth_status", "get_option_chain", "get_stop_loss_orders",
+    "get_short_interest", "getOpenOrders", "GetClosedPositions",
+]
+
+
+@pytest.mark.parametrize("server", ["x", "schwab", "claude_ai_Alpaca"])
+@pytest.mark.parametrize("name", READ_TOOLS)
+def test_guard_lets_broker_read_tools_through(workspace, plugin_root, server, name):
+    assert not guard(f"mcp__{server}__{name}", workspace, plugin_root)
+
+
+@pytest.mark.parametrize("tool", [
+    "mcp__x__execute", "mcp__x__submit_bracket", "mcp__x__place_oco", "mcp__x__cancel_all", "mcp__x__set_stop_loss",
+    "mcp__x__short_stock", "mcp__x__transfer_cash", "mcp__x__withdraw_funds", "mcp__x__get_quote_then_execute",
+    "mcp__broker__placeOrder", "mcp__x__CancelAll", "mcp__x__placeOCO", "mcp__x__shortStock", "mcp__x__setStopLoss",
+    "mcp__x__close_position", "mcp__x__close_all_positions", "mcp__x__exercise_option", "mcp__x__liquidate_all",
+    "mcp__x__deposit_funds", "mcp__x__enable_margin", "mcp__x__oco", "mcp__x__bulkPlace",
+])
+def test_guard_matcher_reaches_action_tools_on_any_server(workspace, plugin_root, tool):
+    assert _guard_matcher().search(tool) and guard(tool, workspace, plugin_root), tool
+
+
+@pytest.mark.parametrize("server", ["x", "broker"])
+@pytest.mark.parametrize("name", [
+    "check_and_open_position", "scan_and_open_positions", "get_portfolio_and_open_position",
+    "get_order_history_and_cancel", "get_closed_positions_and_close", "get_previous_close_position",
+    "get_buying_power_and_buy", "get_order_and_cancel", "get_trade_and_execute", "get_option_and_exercise",
+    "get_open_position_then_close", "get_orders_by_id_cancel",
+])
+def test_guard_noun_phrases_cannot_hide_a_second_verb(workspace, plugin_root, server, name):
+    assert guard(f"mcp__{server}__{name}", workspace, plugin_root), name
+
+
+@pytest.mark.parametrize("server", [
+    "schwab", "alpaca", "ibkr", "IBKR", "interactive-brokers", "robinhood", "tradier", "etrade", "fidelity",
+    "tastytrade", "tastyworks", "webull", "questrade", "trading212", "Trading212", "coinbase", "kraken", "binance",
+    "brokerage", "claude_ai_Schwab", "plugin_foo_robinhood",
+])
+def test_guard_covers_every_tool_of_a_broker_server(workspace, plugin_root, server):
+    # names without a trade word: only the server name brings them to the script
+    assert guard(f"mcp__{server}__create_watchlist", workspace, plugin_root)
+    assert guard(f"mcp__{server}__execute_query", workspace, plugin_root)
+    assert not guard(f"mcp__{server}__get_watchlists", workspace, plugin_root)
+
+
+@pytest.mark.parametrize("tool,denied", [
+    ("mcp__gmail__create_draft", False), ("mcp__github__create_issue", False), ("mcp__gmail__send_message", False),
+    ("mcp__obsidian__execute_template", False), ("mcp__sqlite__execute_query", False),
+    ("mcp__playwright__browser_select_option", False), ("mcp__claude-artifacts__db_str_replace", False),
+    ("mcp__x__create_draft", False), ("mcp__protocols__update_protocol", False), ("mcp__a__broker", False),
+    ("mcp__sqlite__execute_trade", True), ("mcp__obsidian__execute_template_and_buy", True),
+    ("mcp__github__cancel_workflow_run", False), ("mcp__github__submit_pending_pull_request_review", False),
+    ("mcp__maps__maps_place_details", False), ("mcp__x__execute", True), ("mcp__x__cancel_all", True),
+    ("mcp__x__execute_strategy", True), ("mcp__x__submit_payment", True), ("mcp__x__check_and_submit_order", True),
+    ("mcp__schwab__cancel_workflow_run", True),
+])
+def test_guard_on_servers_that_are_not_brokers(workspace, plugin_root, tool, denied):
+    assert guard(tool, workspace, plugin_root) == denied, tool
 
 
 @pytest.mark.parametrize("tool", ["mcp__x__get_portfolio_summary", "mcp__x__list_trades", "mcp__x__analyze_portfolio",

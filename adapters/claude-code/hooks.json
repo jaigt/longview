@@ -15,7 +15,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "^mcp__.*([Bb]uy|[Ss]ell|[Oo]rder|[Tt]rade|[Rr]ebalanc|[Pp]ortfolio|[Cc]lose|[Ll]iquidat|[Ee]xercis|[Pp]osition)",
+        "matcher": "^mcp__(([^_]+_)*[^_]*([Ss]chwab|[Aa]lpaca|[Ii][Bb][Kk][Rr]|[Rr]obinhood|[Ff]idelity|[Ww]ebull|[Tt]astywork|[Cc]oinbase|[Kk]raken|[Bb]inance|[Bb]roker|[Tt]rad(e|ing|ier))|.*([Bb]uy|[Ss]ell|[Oo]rder|[Tt]rade|[Rr]ebalanc|[Pp]ortfolio|[Pp]osition|[Ee]xecut|[Ss]ubmit|_[Pp]lace|[a-z]Place|[Cc]ancel|[Ss]top[-_]?[Ll]oss|[Bb]racket|_[Oo][Cc][Oo]([^a-z]|$)|_[Ss]hort([^a-z]|$)|[a-z]Short([^a-z]|$)|[Tt]ransfer|[Ww]ithdraw|[Dd]eposit|[Mm]argin|[Ll]iquidat|[Ee]xercis))",
         "hooks": [
           {
             "type": "command",
