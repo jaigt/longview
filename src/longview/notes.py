@@ -4,7 +4,8 @@ The schemas here are what `longview validate` enforces; the workspace's `convent
 them for people and agents. A test keeps the two in step.
 
 A note is a markdown file that starts with a YAML frontmatter block between `---` lines. Files whose
-name starts with `_` (templates) or `.` are not notes; nor is `index.md` in the journal folder.
+name starts with `_` (templates) or `.` are not notes; nor is the journal's index (`index.md`, or the
+name `paths.journal_index` gives).
 """
 from __future__ import annotations
 
@@ -168,10 +169,10 @@ class JournalEntry:
         return self.fm.get("status") in ("open", "reviewed") and self.review is not None
 
 
-def journal_entries(folder: Path) -> Tuple[List[JournalEntry], List[Tuple[Path, str]]]:
+def journal_entries(folder: Path, index: str = "index.md") -> Tuple[List[JournalEntry], List[Tuple[Path, str]]]:
     """(entries that parsed, [(path, error)] for files whose frontmatter could not be read)."""
     entries, errors = [], []
-    for p in note_files(folder, skip=("index.md",)):
+    for p in note_files(folder, skip=(index,)):
         try:
             fm, _ = split_frontmatter(p.read_text())
         except FrontmatterError as e:

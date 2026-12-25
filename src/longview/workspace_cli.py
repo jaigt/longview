@@ -127,7 +127,7 @@ def run_status(args) -> int:
         if job != "daily" and line.get("exit") != 0:
             log = f" (log {line['log']})" if line.get("log") else ""
             parts.append(f"{job} {line.get('date')} FAILED at {', '.join(_failed(line)) or 'unknown stage'}{log}")
-    entries, _ = journal_entries(notes.journal_dir)
+    entries, _ = journal_entries(notes.journal_dir, notes.journal_index)
     due = reviews_due(entries, day)
     parts.append(f"reviews due: {len(due)}" + (f" ({', '.join(str(e.fm.get('ticker')) for e in due)})" if due else ""))
     if d is not None:
@@ -142,7 +142,7 @@ def run_journal(args) -> int:
     from .notes import journal_entries, reviews_due
     cfg, notes = _workspace(args)
     day = _date(args.date)
-    entries, errors = journal_entries(notes.journal_dir)
+    entries, errors = journal_entries(notes.journal_dir, notes.journal_index)
     for p, err in errors:
         print(f"skipped {p.relative_to(cfg.root)}: {err} (run `longview validate`)", file=sys.stderr)
     due = reviews_due(entries, day)

@@ -183,7 +183,7 @@ class Validator:
                 self.add(p, "research.frontmatter", msg)
 
     def journal(self) -> None:
-        entries, errors = journal_entries(self.notes.journal_dir)
+        entries, errors = journal_entries(self.notes.journal_dir, self.notes.journal_index)
         for p, err in errors:
             self.add(p, "journal.frontmatter", err + " (see conventions.md)", 1)
             self._placeholders(p, p.read_text())

@@ -257,6 +257,7 @@ class NotesConfig:
         paths:
           research: research        # research notes (default: research)
           journal:  journal         # decision journal entries + index.md (default: journal)
+          journal_index: index.md   # the decision log's file name in that folder (default: index.md)
           briefs:   briefs          # daily briefs (default: briefs)
         brief:
           read_words_quiet: 700     # the read (above the rule) on a quiet day
@@ -266,6 +267,7 @@ class NotesConfig:
     """
     research_dir: Path
     journal_dir: Path
+    journal_index: str
     briefs_dir: Path
     read_words_quiet: int = 700
     read_words_signal: int = 1400
@@ -293,5 +295,6 @@ def load_notes_config(cfg: Config) -> NotesConfig:
         raise ConfigError(f"{CONFIG_NAME}: brief.ignore_terms must be a list of non-empty strings")
     return NotesConfig(research_dir=cfg.root / str(paths.get("research") or "research"),
                        journal_dir=cfg.root / str(paths.get("journal") or "journal"),
+                       journal_index=str(paths.get("journal_index") or "index.md"),
                        briefs_dir=cfg.root / str(paths.get("briefs") or "briefs"),
                        ignore_terms=list(terms), **budgets)

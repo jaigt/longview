@@ -273,6 +273,18 @@ def test_valid_journal_entries_pass(fresh, lv):
     assert code == 0, out
 
 
+def test_journal_index_can_have_another_name(fresh, lv):
+    cfg = yaml.safe_load((fresh / "longview.yaml").read_text())
+    cfg.setdefault("paths", {}).update(journal="Decision Journal", journal_index="decision-journal.md")
+    (fresh / "longview.yaml").write_text(yaml.safe_dump(cfg))
+    (fresh / "journal").rename(fresh / "Decision Journal")
+    (fresh / "Decision Journal/index.md").rename(fresh / "Decision Journal/decision-journal.md")
+    note(fresh / "Decision Journal/2026-01-15-AAA-pass.md", JOURNAL_OK)
+    code, out = validate(lv, fresh, "--date", "2026-02-01")
+    assert code == 0, out
+    assert "AAA" in lv("journal", "--workspace", str(fresh), "due", "--date", "2026-05-01")[1]
+
+
 @pytest.mark.parametrize("fm, text", [
     ({**JOURNAL_OK, "action": "short"}, "action: 'short' is not one of buy, sell, add, trim, hold, pass"),
     ({**JOURNAL_OK, "status": "pending"}, "status: 'pending' is not one of open, reviewed, closed"),

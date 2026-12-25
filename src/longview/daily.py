@@ -322,7 +322,7 @@ class DailyRun:
         return f"{len(self.filings['filings'])} material filing(s) in {self.filings['from']} → {self.filings['to']}"
 
     def stage_reviews(self) -> str:
-        entries, _ = journal_entries(self.notes.journal_dir)  # unreadable entries are reported by `checks`
+        entries, _ = journal_entries(self.notes.journal_dir, self.notes.journal_index)  # unreadable entries are reported by `checks`
         for e in reviews_due(entries, self.date):
             late = (self.date - e.review).days
             when = "due today" if late == 0 else f"{late} days overdue"
