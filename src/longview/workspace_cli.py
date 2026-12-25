@@ -66,7 +66,8 @@ def run_init(args) -> int:
     target = Path(args.dir).expanduser().resolve()
     files = init_workspace(target, args.preset)
     print(f"created a longview workspace in {target} ({len(files)} files, preset {args.preset})")
-    print("next: read AGENTS.md, set your sleeves in longview.yaml, then run `longview validate`")
+    print("next: the setup skill fills the workspace by interview: in Claude Code type /longview:setup;")
+    print("in another agent ask it to \"set up longview\". You can also edit the files by hand.")
     return 0
 
 
@@ -111,13 +112,16 @@ def _failed(line: dict) -> list:
 def run_status(args) -> int:
     from .notes import journal_entries, reviews_due
     from .store import Workspace
+    from .validate import SETUP_HINT, template_state
     cfg, notes = _workspace(args)
     day = _date(args.date)
     assert cfg.state_dir is not None
     runs = _last_runs(cfg.state_dir)
     parts = []
     d = runs.get("daily")
-    if d is None:
+    if template_state(cfg):
+        parts.append(SETUP_HINT)
+    elif d is None:
         parts.append("no daily run yet")
     elif d.get("exit") == 0:
         parts.append(f"daily {d.get('date')} ok" + (f" → {d['output']}" if d.get("output") else ""))
@@ -134,8 +138,40 @@ def run_status(args) -> int:
         new = [a for a in Workspace(cfg).parse_alerts() if a["date"] >= str(d.get("date"))]
         parts.append(f"new alerts since {d.get('date')}: {len(new)}"
                      + (f" ({', '.join(sorted({a['symbol'] for a in new}))})" if new else ""))
+    waiting = _waiting(cfg, notes)
+    if waiting:
+        parts.append(waiting)
     print("longview · " + " · ".join(parts))
     return 0
+
+
+def _waiting(cfg, notes) -> str:
+    """`read pending` and `calls: N (SYM, ...)` for the latest brief; "" when absent or unreadable."""
+    try:
+        from .notes import placeholders
+        from .validate import tracker_dir, tracker_files
+        briefs = sorted(notes.briefs_dir.glob("brief-????-??-??.md")) if notes.briefs_dir.is_dir() else []
+        if not briefs:
+            return ""
+        latest = briefs[-1]
+        out = []
+        from .briefcheck import parse_brief
+        from .daily import GEN_CLOSE
+        b = parse_brief(latest.read_text())
+        read = b.read.split(GEN_CLOSE, 1)[-1]
+        if b.fm.get("model_free") is not True and placeholders(read):
+            out.append("read pending")
+        try:
+            res = json.loads(tracker_files(tracker_dir(cfg), latest.stem[len("brief-"):])[0].read_text())
+            syms = sorted(sym for sym, r in res["rows"].items()
+                          if any((t["tripped"] or t["logged_trip"]) and not t.get("resolved") for t in r["tiers"]))
+        except Exception:
+            syms = []
+        if syms:
+            out.append(f"calls: {len(syms)} ({', '.join(syms)})")
+        return " · ".join(out)
+    except Exception:   # a hook line: a missing or malformed file must never break it
+        return ""
 
 
 def run_journal(args) -> int:

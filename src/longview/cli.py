@@ -92,6 +92,8 @@ def build_parser() -> argparse.ArgumentParser:
     pc.add_argument("--dates", help="comma-separated run dates already counted")
     from .watchset import add_command as add_set_command
     add_set_command(sub)                  # tracker set
+    from .watchset import add_reset_clock
+    add_reset_clock(sub)                  # tracker reset-clock
 
     qp = top.add_parser("quotes", help="fetch closes for the tracker")
     qp.add_argument("--workspace", help=WS_HELP)
@@ -310,6 +312,9 @@ def run_tracker(args) -> int:
     if args.cmd == "set":  # reads the levels file itself: it must work before the file loads cleanly
         from .watchset import run_set
         return run_set(cfg, args)
+    if args.cmd == "reset-clock":
+        from .watchset import run_reset_clock
+        return run_reset_clock(cfg, args)
     ws = Workspace(cfg)
     levels = ws.load_levels()
 

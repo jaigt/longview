@@ -179,7 +179,7 @@ def test_update_one_tier_keeps_hand_edits_in_both_files(fresh, lv):
 
     code, out = set_name(lv, fresh, "GOOG", "--type", "ENTRY", "--remove-tier", "fat pitch", "--note", "see [[GOOG]]")
     assert code == 0, out
-    assert "clock_reset: 2026-03-02}  # re-tiered" not in lp.read_text()  # the tiers key was rewritten
+    assert "clock_reset: 2026-03-02}  # re-tiered" in lp.read_text()  # an unchanged tier keeps its line comment
     assert names(fresh)["GOOG"]["tiers"] == [{"name": "starter", "level": 260, "clock_reset": dt.date(2026, 3, 2)}]
     code, out = set_name(lv, fresh, "V", "--name", "Visa Inc.")
     assert code == 0 and "### V — Visa Inc.\n" in pp.read_text() and names(fresh)["V"]["name"] == "Visa Inc."
@@ -324,3 +324,57 @@ def test_blank_runs_around_the_touched_section_collapse_and_nothing_else_changes
     assert "\n\n\n\n## Changelog" in out
     assert out.split("<!--", 1)[1].split("### V — ", 1)[0].endswith("-->\n\n")
     assert "### V — Visa" in out.split("## Pending")[0] and "### GOOG — " in out.split("## Pending")[1]
+
+
+def _tier(ws, sym, name):
+    return next(t for t in names(ws)[sym]["tiers"] if t["name"] == name)
+
+
+def test_reset_clock_resolve_and_unresolve_work_alone_and_keep_comments(fresh, lv):
+    set_name(lv, fresh, *ARM)
+    lp = fresh / "context/levels.yaml"
+    lp.write_text(lp.read_text().replace("{name: starter, level: 260}", "{name: starter, level: 260}  # at fair by design"))
+    before_prose = (fresh / "context/watch-config.md").read_text()
+    code, out = lv("tracker", "--workspace", fresh, "reset-clock", "goog", "fat pitch", "--on", "2026-03-02")
+    assert code == 0, out
+    assert _tier(fresh, "GOOG", "fat pitch")["clock_reset"] == dt.date(2026, 3, 2)
+    assert "{name: starter, level: 260}  # at fair by design" in lp.read_text()
+    code, out = lv("tracker", "--workspace", fresh, "reset-clock", "GOOG", "starter")
+    assert code == 0 and _tier(fresh, "GOOG", "starter")["clock_reset"] == dt.date.today()
+    code, out = set_name(lv, fresh, "GOOG", "--resolve", "fat pitch", "--by", "[[2026-03-02-GOOG-pass.md]]", "--reopen-below", "210")
+    assert code == 0, out
+    t = _tier(fresh, "GOOG", "fat pitch")
+    assert t["resolved_by"] == "[[2026-03-02-GOOG-pass]]" and t["reopen_below"] == 210
+    code, out = set_name(lv, fresh, "GOOG", "--unresolve", "fat pitch")
+    assert code == 0, out
+    t = _tier(fresh, "GOOG", "fat pitch")
+    assert "resolved_by" not in t and "reopen_below" not in t and "clock_reset" in t
+    assert (fresh / "context/watch-config.md").read_text() == before_prose
+    assert_clean(lv, fresh)
+
+
+@pytest.mark.parametrize("args, text", [
+    (("--resolve", "starter", "--by", "x"), "--resolve needs --by and --reopen-below together"),
+    (("--by", "x", "--reopen-below", "5"), "go with --resolve"),
+    (("--unresolve", "nope"), "no tier named 'nope'"),
+])
+def test_tier_mark_errors_write_nothing(fresh, lv, args, text):
+    set_name(lv, fresh, *ARM)
+    before = files(fresh)
+    code, out = set_name(lv, fresh, "GOOG", *args)
+    assert code == 2 and text in out and files(fresh) == before
+
+
+def test_reset_clock_errors_and_set_has_no_such_flag(fresh, lv):
+    set_name(lv, fresh, *ARM)
+    before = files(fresh)
+    rc = lambda *a: lv("tracker", "--workspace", fresh, "reset-clock", *a)
+    code, out = rc("GOOG", "nope")
+    assert code == 2 and "GOOG has no tier named 'nope' (tiers: starter, fat pitch)" in out
+    code, out = rc("ZZZ", "starter")
+    assert code == 2 and "ZZZ is not in levels.yaml" in out
+    code, out = rc("GOOG", "starter", "--on", "soon")
+    assert code == 2 and "not a date" in out
+    assert files(fresh) == before
+    with pytest.raises(SystemExit):
+        set_name(lv, fresh, "GOOG", "--reset-clock", "starter")

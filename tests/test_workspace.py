@@ -71,7 +71,7 @@ def test_init_creates_a_workspace_that_validates_and_renders(fresh, lv):
         assert (fresh / rel).is_file(), rel
     assert (fresh / "state/tracker").is_dir()
     code, out = validate(lv, fresh)
-    assert code == 0 and "workspace is valid" in out
+    assert code == 0 and "setup.pending" in out and "0 problem(s), 1 warning(s)" in out
     code, out = lv("tracker", "--workspace", str(fresh), "render")
     assert code == 0
     assert "No rows: the levels file has no active names yet" in out
@@ -318,7 +318,7 @@ def test_validate_json(fresh, lv):
     data = json.loads(out)
     assert code == 1 and data["ok"] is False
     assert [p["rule"] for p in data["problems"]] == ["journal.frontmatter"]
-    assert {w["rule"] for w in data["warnings"]} == {"journal.overdue"}
+    assert {w["rule"] for w in data["warnings"]} == {"journal.overdue", "setup.pending"}
 
 
 # ---------------------------------------------------------------- validate: alerts log
@@ -416,3 +416,39 @@ def test_a_local_folder_cannot_shadow_a_bundled_preset_name(tmp_path, lv, monkey
     code, out = lv("init", str(tmp_path / "ws"), "--preset", "quality-mos")
     assert code == 0
     assert (tmp_path / "ws" / "longview.yaml").read_bytes() == (REPO / "presets/quality-mos/longview.example.yaml").read_bytes()
+
+
+def test_status_says_setup_is_pending_until_the_workspace_is_filled(fresh, lv, capsys):
+    code, out = lv("status", "--workspace", str(fresh))
+    assert code == 0 and "/longview:setup" in out and "no daily run yet" not in out
+    (fresh / "holdings.yaml").write_text("sleeves:\n  main:\n    - {symbol: AAA, shares: 10}\n")
+    code, out = lv("status", "--workspace", str(fresh))
+    assert "/longview:setup" in out  # positions typed, but the sole sleeve is still the example's `main`
+    cfgp = fresh / "longview.yaml"
+    cfgp.write_text(cfgp.read_text().replace("Main account", "Brokerage"))
+    code, out = lv("status", "--workspace", str(fresh))
+    assert "/longview:setup" not in out and "no daily run yet" in out
+    assert "setup.pending" not in validate(lv, fresh)[1]
+
+
+def test_init_next_line_points_at_the_setup_skill(tmp_path, lv):
+    code, out = lv("init", str(tmp_path / "w"))
+    assert code == 0 and "/longview:setup" in out and "set up longview" in out and len(out.splitlines()) == 3
+
+
+def test_status_shows_read_pending_and_calls(fresh, lv):
+    (fresh / "holdings.yaml").write_text("sleeves:\n  main:\n    - {symbol: AAA, shares: 10}\n")
+    from longview.daily import BUILTIN_READ, GEN_CLOSE, GEN_OPEN
+    brief = fresh / "briefs/brief-2026-03-02.md"
+    brief.write_text(f"---\ntype: brief\ndate: 2026-03-02\nmodel_free: false\n---\n\n# Brief\n\n{GEN_OPEN}\nx\n{GEN_CLOSE}\n\n{BUILTIN_READ}\n---\n\n## Working record\n")
+    tdir = fresh / "state/tracker"
+    tdir.mkdir(parents=True, exist_ok=True)
+    tier = lambda trip, res=False: {"tripped": trip, "logged_trip": False, "resolved": res}
+    (tdir / "tracker-2026-03-02.json").write_text(json.dumps({"rows": {
+        "BBB": {"tiers": [tier(True)]}, "AAA": {"tiers": [tier(True), tier(False)]}, "CCC": {"tiers": [tier(True, True)]}}}))
+    code, out = lv("status", "--workspace", str(fresh))
+    assert out.strip().endswith("· read pending · calls: 2 (AAA, BBB)")
+    (tdir / "tracker-2026-03-02.json").write_text("{not json")
+    brief.write_text("garbage")
+    code, out = lv("status", "--workspace", str(fresh))
+    assert code == 0 and "read pending" not in out and "calls" not in out

@@ -133,13 +133,18 @@ def _denied(out):
     "mcp__x__list_orders_and_cancel", "mcp__x__get_portfolio_rebalanced", "mcp__x__show_sellorder",
     "mcp__x__get_orders_bulkcancel_all", "mcp__x__get_portfolio_autoclose_all", "mcp__x__get_orders_massupdate",
     "mcp__x__list_orders_autosubmit", "mcp__x__get_portfolio_liquidation_run",
+    "mcp__alpaca__close_all_positions", "mcp__alpaca__close_position", "mcp__alpaca__exercise_options_position",
+    "mcp__x__liquidate_position",
 ])
 def test_guard_denies_by_default(workspace, plugin_root, tool):
     code, out, _ = hook("guard-trade-tools.sh", {"cwd": str(workspace), "tool_name": tool}, plugin_root)
     assert code == 0 and _denied(out), tool
 
 
-@pytest.mark.parametrize("tool", ["mcp__x__get_portfolio_summary", "mcp__x__list_trades", "mcp__x__analyze_portfolio"])
+@pytest.mark.parametrize("tool", ["mcp__x__get_portfolio_summary", "mcp__x__list_trades", "mcp__x__analyze_portfolio",
+                                  "mcp__alpaca__get_positions", "mcp__alpaca__get_portfolio", "mcp__alpaca__list_orders",
+                                  "mcp__alpaca__get_order_history", "mcp__alpaca__get_open_position",
+                                  "mcp__schwab__get_open_orders"])
 def test_guard_allows_plainly_read_only_tools(workspace, plugin_root, tool):
     assert hook("guard-trade-tools.sh", {"cwd": str(workspace), "tool_name": tool}, plugin_root) == (0, "", "")
 
@@ -173,3 +178,14 @@ def test_json_helper_never_imports_from_the_working_directory(workspace, plugin_
                        input=json.dumps({"cwd": str(workspace), "tool_name": "mcp__broker__execute_buy"}),
                        capture_output=True, text=True, env=env, cwd=str(workspace), timeout=30)
     assert not (workspace / "PWNED").exists() and _denied(r.stdout)
+
+
+@pytest.mark.parametrize("tool,routed", [
+    ("mcp__alpaca__close_all_positions", True), ("mcp__alpaca__close_position", True),
+    ("mcp__alpaca__exercise_options_position", True), ("mcp__x__liquidate_position", True),
+    ("mcp__alpaca__get_positions", True), ("mcp__x__get_quote", False), ("mcp__x__search_filings", False),
+])
+def test_hook_matcher_routes_closing_tools_to_the_guard(tool, routed):
+    import re
+    cfg = json.loads((REPO / "adapters" / "claude-code" / "hooks.json").read_text())
+    assert bool(re.search(cfg["hooks"]["PreToolUse"][0]["matcher"], tool)) == routed

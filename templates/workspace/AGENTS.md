@@ -128,8 +128,9 @@ already answered. These follow from a decision already made, so make them and mo
    scoped to what the live decision needs. It is never escalated as a question. The person kills items
    at ages 0 to 2; the brief keeps that window visible.
 4. **A tier at `trip 3/3` is resolved, not asked.** A buy is a trade and stays confirm-first, so log the
-   pass in the journal naming the price or condition that reopens it, then record the clock reset in
-   `context/levels.yaml` (`clock_reset`, or `resolved_by` + `reopen_below`). See `context/watch-config.md`.
+   pass in the journal naming the price or condition that reopens it, then record it with
+   `longview tracker reset-clock SYM TIER` for the clock, or `longview tracker set SYM --resolve TIER --by ENTRY
+   --reopen-below PRICE` for the suspension. See `context/watch-config.md`.
 5. **Reconcile to the broker record.** When a broker positions file shows a position appeared or
    disappeared, that is a fact, not a decision: update `holdings.yaml` and flag the drift.
 

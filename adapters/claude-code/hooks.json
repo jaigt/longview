@@ -15,7 +15,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "^mcp__.*([Bb]uy|[Ss]ell|[Oo]rder|[Tt]rade|[Rr]ebalanc|[Pp]ortfolio)",
+        "matcher": "^mcp__.*([Bb]uy|[Ss]ell|[Oo]rder|[Tt]rade|[Rr]ebalanc|[Pp]ortfolio|[Cc]lose|[Ll]iquidat|[Ee]xercis|[Pp]osition)",
         "hooks": [
           {
             "type": "command",

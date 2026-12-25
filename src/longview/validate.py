@@ -245,6 +245,27 @@ class Validator:
             self.add(path, pr.rule, pr.message, pr.line)
 
 
+SETUP_HINT = ("setup has not been done: in Claude Code type /longview:setup; in another agent ask it to \"set up longview\"")
+
+
+def template_state(cfg: Config) -> bool:
+    """True while the workspace is still the template's: nothing tracked, and either no positions in the
+    holdings file or the one sleeve still the example's `main` / "Main account". Never raises."""
+    def load(p):
+        try:
+            return yaml.safe_load(p.read_text()) if p is not None and p.is_file() else None
+        except (OSError, yaml.YAMLError):
+            return None
+    levels, holdings = load(cfg.levels_path), load(cfg.holdings_path)
+    if isinstance(levels, dict) and levels.get("names"):
+        return False
+    held = holdings.get("sleeves") if isinstance(holdings, dict) else None
+    positions = isinstance(held, dict) and any(isinstance(v, list) and v for v in held.values())
+    sleeves = list(cfg.sleeves.items())
+    placeholder = len(sleeves) == 1 and sleeves[0][0] == "main" and sleeves[0][1].label == "Main account"
+    return not positions or placeholder
+
+
 def tracker_dir(cfg: Config) -> Path:
     """The one home for a day's CLI output (written by `longview daily`, read by `snapshot` and here)."""
     return (cfg.state_dir or cfg.root / "state") / "tracker"
@@ -271,6 +292,8 @@ def run_validate(cfg: Config, notes: NotesConfig, *, today: dt.date, brief: Opti
     v.research()
     v.journal()
     v.alerts(accept_alerts)
+    if template_state(cfg):
+        v.add(cfg.holdings_path or cfg.root, "setup.pending", SETUP_HINT, level="warning")
     if brief is not None:
         v.brief(brief, tracker_paths or [])
     return v.findings

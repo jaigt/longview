@@ -44,6 +44,11 @@ Updating an existing name: a flag not given keeps its current value. --tier adds
 level of the tier with that name; other tiers stay (--remove-tier drops one). A tier whose level changes
 loses clock_reset, resolved_by and reopen_below; everything else in the entry is kept.
 
+After a logged pass, on an existing tier (these work alone, without the flags above):
+  --resolve TIER --by ENTRY --reopen-below PRICE   suspend the tier until a close <= PRICE
+  --unresolve TIER                                 lift that suspension
+To restart a tier's clock use `tracker reset-clock SYM TIER [--on DATE]`, which changes nothing else.
+
 Section lines this command owns and rewrites: Status, Bucket / type, Tiers, and Anchor (rewritten only
 when --anchor is given, removed when the name is pended). --note writes the Note line. An "On trip —
 check" line is added when a name is armed and has none. Every other line in the section is left alone.
@@ -79,6 +84,47 @@ def _tier_args(items: List[str]) -> List[Tuple[str, float]]:
     return out
 
 
+def _entry_link(raw: str) -> str:
+    name = raw.strip().strip("[]").strip()
+    name = name[:-3] if name.endswith(".md") else name
+    if not name or "/" in name:
+        raise ConfigError(f"--by: '{raw}' is not a journal entry file name, e.g. 2026-03-02-AAA-pass")
+    return f"[[{name}]]"
+
+
+def _tier_marks(sym: str, tiers: List[dict], a) -> None:
+    """Apply --reset-clock, --resolve and --unresolve to the named tiers, in place."""
+    if (a.by or a.reopen_below) and not a.resolve:
+        raise ConfigError("--by and --reopen-below go with --resolve")
+    if a.resolve and not (a.by and a.reopen_below):
+        raise ConfigError("--resolve needs --by and --reopen-below together")
+    if a.resolve and a.resolve == a.unresolve:
+        raise ConfigError(f"--resolve and --unresolve both name '{a.resolve}'")
+
+    def tier(flag: str, raw: str) -> dict:
+        name = _line(raw)
+        for t in tiers:
+            if t.get("name") == name:
+                return t
+        have = ", ".join(str(t.get("name")) for t in tiers) or "none"
+        raise ConfigError(f"{flag}: {sym} has no tier named '{name}' (tiers: {have})")
+
+    if a.reset_clock:
+        t = tier("--reset-clock", a.reset_clock)
+        try:
+            t["clock_reset"] = dt.date.fromisoformat(a.on) if a.on else dt.date.today()
+        except ValueError:
+            raise ConfigError(f"--on: '{a.on}' is not a date (YYYY-MM-DD)")
+    if a.resolve:
+        t = tier("--resolve", a.resolve)
+        t["resolved_by"] = _entry_link(a.by)
+        t["reopen_below"] = _number("--reopen-below", a.reopen_below)
+    if a.unresolve:
+        t = tier("--unresolve", a.unresolve)
+        t.pop("resolved_by", None)
+        t.pop("reopen_below", None)
+
+
 def build_entry(cfg: Config, sym: str, cur: Optional[dict], a) -> dict:
     """The name's new levels entry: the current one with the given flags applied. Raises on bad input."""
     was = None if cur is None else cur.get("status", "active")
@@ -107,6 +153,9 @@ def build_entry(cfg: Config, sym: str, cur: Optional[dict], a) -> dict:
         if s not in cfg.sleeves:
             raise ConfigError(f"{sym}: sleeve '{s}' is not defined in longview.yaml (sleeves: {', '.join(cfg.sleeves)})")
 
+    marking = bool(a.reset_clock or a.resolve or a.unresolve or a.by or a.reopen_below)
+    if marking and (a.pending or (cur is not None and cur.get("status", "active") != "active")):
+        raise ConfigError(f"{sym}: a pending name has no tiers to mark")
     arming = a.fair is not None or bool(a.tier)
     status = "pending" if a.pending else "active" if (arming or cur is None) else was
     if cur is None or "status" in cur or status != "active":
@@ -132,6 +181,8 @@ def build_entry(cfg: Config, sym: str, cur: Optional[dict], a) -> dict:
             tiers.append({"name": name, "level": level})
         elif tiers[at].get("level") != level:
             tiers[at] = {"name": name, "level": level}
+    if marking:
+        _tier_marks(sym, tiers, a)
     if tiers or "tiers" in new:
         new["tiers"] = tiers
     if (was != "active" or arming or a.remove_tier) and not ((new.get("fair") or new.get("fair_cad")) and tiers):
@@ -172,6 +223,23 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip(" "))
 
 
+def _keep_item_lines(key: str, old_lines: List[str], value: Any, pad: str) -> List[str]:
+    """`_key_lines`, except a list item that did not change keeps its old line, comment and all."""
+    new = _key_lines(key, value, pad)
+    if key not in BLOCK_LISTS or len(new) < 2:
+        return new
+    kept: Dict[str, str] = {}
+    for ln in old_lines[1:]:
+        if re.match(r"\s*-\s", ln):
+            try:
+                item = yaml.safe_load(ln.strip()[1:])
+            except yaml.YAMLError:
+                continue
+            if isinstance(item, dict):
+                kept.setdefault(_flow(item), ln)
+    return new[:1] + [kept.get(_flow(x), ln) for x, ln in zip(value, new[1:])]
+
+
 def _rewrite_block(block: List[str], old: dict, entry: dict) -> Optional[List[str]]:
     """Rewrite only the keys whose value changed in one name's block (`block[0]` is its `SYM:` line).
     None when the block is not laid out one key per line, so the caller re-renders it whole."""
@@ -200,7 +268,7 @@ def _rewrite_block(block: List[str], old: dict, entry: dict) -> Optional[List[st
             n = len(lines)
             while not _content(lines[n - 1]):
                 n -= 1
-            out.append((key, _key_lines(key, entry[key], pad)))
+            out.append((key, _keep_item_lines(key, lines[:n], entry[key], pad)))
             if lines[n:]:
                 out.append((None, lines[n:]))
     for key in sorted((k for k in entry if k not in old), key=_rank):
@@ -374,10 +442,39 @@ def add_command(sub) -> None:
     p.add_argument("--fair", help="fair value per share; fair_label is derived from it")
     p.add_argument("--tier", action="append", default=[], metavar="NAME=LEVEL", help='a trip tier, e.g. "fat pitch=235" (repeatable)')
     p.add_argument("--remove-tier", action="append", default=[], metavar="NAME", help="drop the tier with this name (repeatable)")
+    p.add_argument("--resolve", metavar="TIER", help="suspend this tier after a logged pass; needs --by and --reopen-below")
+    p.add_argument("--by", metavar="ENTRY", help="with --resolve: the journal entry's file name (brackets and .md optional)")
+    p.add_argument("--reopen-below", metavar="PRICE", help="with --resolve: the tier reopens on a close at or below this")
+    p.add_argument("--unresolve", metavar="TIER", help="lift a tier's suspension (drops resolved_by and reopen_below)")
+    p.set_defaults(reset_clock=None, on=None)
     p.add_argument("--anchor", help="the reasoning behind the fair value; needed when arming or changing --fair")
     p.add_argument("--note", help="the section's Note line")
     p.add_argument("--pending", action="store_true", help="record the name without levels; needs --reason")
     p.add_argument("--reason", help="with --pending: why there is no level yet")
+
+
+def add_reset_clock(sub) -> None:
+    p = sub.add_parser("reset-clock", help="restart one tier's trip clock (clock_reset) after a logged decision")
+    p.add_argument("symbol", help="the symbol as the levels file keys it")
+    p.add_argument("tier", help="the tier's name")
+    p.add_argument("--on", metavar="YYYY-MM-DD", help="the date the clock restarts (default today)")
+
+
+def run_reset_clock(cfg: Config, a) -> int:
+    """Set clock_reset on one existing tier through the `set` machinery, with every other flag unset."""
+    sym = a.symbol.upper().replace("/", ".")
+    if cfg.levels_path is None or not cfg.levels_path.is_file():
+        raise ConfigError("the levels file was not found")
+    try:
+        names = (yaml.safe_load(cfg.levels_path.read_text()) or {}).get("names") or {}
+    except (yaml.YAMLError, AttributeError):
+        raise ConfigError(f"{cfg.levels_path.name}: not valid YAML")
+    if not isinstance(names, dict) or sym not in names:
+        raise ConfigError(f"{sym} is not in {cfg.levels_path.name}")
+    args = argparse.Namespace(symbol=sym, name=None, bucket=None, type=None, sleeves=None, fair=None, tier=[],
+                              remove_tier=[], anchor=None, note=None, pending=False, reason=None, resolve=None,
+                              by=None, reopen_below=None, unresolve=None, reset_clock=a.tier, on=a.on)
+    return run_set(cfg, args)
 
 
 def _problems(cfg: Config, notes) -> List[str]:

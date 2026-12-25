@@ -136,7 +136,8 @@ you (see `adapters/cowork/CHECKLIST.md`).
 | `longview status` | One line: last daily run and its result, reviews due, alerts not yet in a brief |
 | `longview quotes fetch [SYM ...]` | Closes for the tracker's names, or for any symbols you name (recorded as evidence only) |
 | `longview tracker render\|watch\|check\|symbols\|clock` | The margin-of-safety tracker: distances to trip levels, trip clocks, sizing headroom |
-| `longview tracker set SYM ...` | Arm, change or park one watched name: writes `context/levels.yaml` and its `context/watch-config.md` section together |
+| `longview tracker set SYM ...` | Arm, change or park one watched name, or suspend/reopen a tier (`--resolve`/`--unresolve`): writes `context/levels.yaml` and its `context/watch-config.md` section together |
+| `longview tracker reset-clock SYM TIER [--on DATE]` | Restart one tier's trip clock after a logged decision |
 | `longview edgar fundamentals SYM` / `edgar filings` | Ten-plus years of annual fundamentals from SEC XBRL; recent material filings |
 | `longview valuation pe-at SYM --date D` / `valuation history SYM` | Trailing P/E with the EPS known at each date; today's P/E as a percentile of its own history |
 | `longview screen divergence [SYM ...]` | Price change against trailing-EPS change over the same span, classified |

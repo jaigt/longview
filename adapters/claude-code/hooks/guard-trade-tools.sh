@@ -1,6 +1,7 @@
 #!/bin/sh
-# PreToolUse on MCP tools whose names mention buying, selling, orders, trades, rebalancing or
-# portfolios (the matcher in hooks.json pre-filters, so other tools never start this script). Inside
+# PreToolUse on MCP tools whose names mention buying, selling, orders, trades, rebalancing,
+# portfolios, closing, liquidating, exercising or positions (the matcher in hooks.json pre-filters, so
+# other tools never start this script). Inside
 # a longview workspace such a tool is denied unless its name is plainly read-only: it starts with a
 # read-only verb and contains no action word, whether as a separate token or run together with another
 # word (so `list_orders` passes, and `get_quote_then_execute` or `get_placeorder` do not). Unknown is denied: if the hook input cannot be parsed,
@@ -25,8 +26,11 @@ name=$(printf '%s' "${tool##*__}" | sed 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' | tr '
 readonly_prefix='^(get|list|read|search|describe|show|fetch|query|lookup|find|view|analyze|analyse|calculate|compare|scan|check|summarize|summarise|estimate|score|screen)_'
 # Unambiguous action stems match anywhere, including run together (bulkcancel, autoclose); short words
 # that also occur inside harmless names (new/news, set/asset, fund/fundamentals) match only as whole tokens.
-action='execut|place|submit|send|creat|cancel|close|modif|replac|amend|updat|delet|reset|remov|appl[yi]|simulat|liquidat|transfer|withdraw|deposit|buy|sell|rebalanc|paper_?trad|(^|_)(new|open|fund|run|do|make|set|add|paper|short|cover|trade|order)(_|$)|(new|open|market|limit|stop)_?(order|trade|position)'
-if printf '%s' "$name" | grep -Eq "$readonly_prefix" && ! printf '%s' "$name" | grep -Eq "$action"; then
+action='execut|place|submit|send|creat|cancel|close|modif|replac|amend|updat|delet|reset|remov|appl[yi]|simulat|liquidat|exercis|transfer|withdraw|deposit|buy|sell|rebalanc|paper_?trad|(^|_)(new|open|fund|run|do|make|set|add|paper|short|cover|trade|order)(_|$)|(new|open|market|limit|stop)_?(order|trade|position)'
+# A record noun after order/trade (get_order_history) is a read, not the action word, and so is "open"
+# before what is being listed (get_open_positions).
+checked=$(printf '%s' "$name" | sed -E 's/(order|trade)_(history|status|details|info|book)/\2/g; s/open_(orders|positions|position|interest)/\1/g')
+if printf '%s' "$name" | grep -Eq "$readonly_prefix" && ! printf '%s' "$checked" | grep -Eq "$action"; then
   exit 0
 fi
 deny "longview is research only: $tool looks like it places, changes or simulates trades or portfolios, and longview workspaces refuse such tools. Describe the trade to the person instead; they place any order themselves."
