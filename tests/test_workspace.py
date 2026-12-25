@@ -245,6 +245,15 @@ def test_research_frontmatter_rules(fresh, lv, fm, text):
     assert f"research/2026-01-15-AAA-anchor.md: research.frontmatter: {text}" in out
 
 
+def test_an_alerts_log_kept_in_the_research_folder_is_not_checked_as_a_note(fresh, lv):
+    cfgp = fresh / "longview.yaml"
+    cfgp.write_text(cfgp.read_text().replace("alerts_log: alerts-log.md", "alerts_log: research/alerts-log.md"))
+    assert "alerts_log: research/alerts-log.md" in cfgp.read_text()
+    (fresh / "alerts-log.md").rename(fresh / "research/alerts-log.md")
+    code, out = validate(lv, fresh)
+    assert "research.frontmatter" not in out and "alerts-log.md" not in out, out
+
+
 def test_research_note_without_frontmatter_and_with_placeholder(fresh, lv):
     (fresh / "research/2026-01-15-bare.md").write_text("# Just text\n")
     note(fresh / "research/2026-01-16-AAA.md", RESEARCH_OK, body="# AAA\n\n{{lead with the conclusion}}\n")

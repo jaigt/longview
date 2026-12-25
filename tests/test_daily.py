@@ -384,6 +384,22 @@ def test_a_rerun_of_the_same_date_and_session_still_refreshes_the_brief(daily_ws
     assert state(ws)["clocks"]["AAA|starter"]["count"] == 1
 
 
+def test_a_rerun_after_a_newer_close_shows_no_clock_advance_it_will_not_save(daily_ws, lv):
+    ws, box = daily_ws
+    assert daily(lv, ws, D3)[0] == 0                 # the morning run on D3 sees the D2 session
+    assert state(ws)["sessions"][D3] == D2 and state(ws)["clocks"]["AAA|starter"]["count"] == 1
+    box["p"] = FakeProvider(bars=bars_with(D3))      # the same day after the close
+    code, out = daily(lv, ws, D3)
+    assert code == 0 and f"clocks not advanced again (the {D3} close counts in the next run)" in out
+    shown = json.loads((ws / "state/tracker" / f"tracker-{D3}.json").read_text())["rows"]["AAA"]["tiers"][0]
+    assert shown["clock_after"] == 1 and not shown["advances"]
+    assert "`trip 1/3`" in (ws / "briefs" / f"brief-{D3}.md").read_text()
+    assert state(ws)["clocks"]["AAA|starter"]["count"] == 1 and state(ws)["sessions"][D3] == D2
+    box["p"] = FakeProvider(bars=bars_with(D3))
+    assert daily(lv, ws, D4)[0] == 0                 # the next morning counts the D3 session, once
+    assert state(ws)["clocks"]["AAA|starter"]["dates"] == [D2, D3]
+
+
 def test_a_back_fill_commits_its_own_session_and_a_back_filled_holiday_does_nothing(daily_ws, lv):
     ws, box = daily_ws
     box["p"] = FakeProvider(bars=bars_until(D1))

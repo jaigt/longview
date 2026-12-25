@@ -166,7 +166,8 @@ class Validator:
 
     # ------------------------------------------------------------------ notes
     def research(self) -> None:
-        files = note_files(self.notes.research_dir)
+        # the alerts log may be configured inside the research folder: it is the CLI's file, not a note
+        files = [p for p in note_files(self.notes.research_dir) if p.resolve() != self.cfg.alerts_log.resolve()]
         stems = {p.stem: p for p in files}
         for p in files:
             text = p.read_text()

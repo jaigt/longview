@@ -296,8 +296,12 @@ class DailyRun:
         prior = [d for d in runs if d < self.D]
         self.last_commit = max(prior) if prior else None
         alerts = self.ws.alerts_since(self.last_commit, self.date)
+        # A re-run of a committed date after a newer close shows the new marks, but its clocks stay on the
+        # session that commit counted: the newer session belongs to the next run, which commits it.
+        counted = state.get("sessions", {}).get(self.D) if self.already else None
+        later = bool(counted and self.clock_session and self.clock_session > counted)
         res = T.compute(self.cfg, self.levels, self.quotes, self.home, self.fx, state, self.date, positions, alerts,
-                        session=self.clock_session)
+                        session=counted if later else self.clock_session)
         res["warnings"] = T.check_config(self.ws, self.levels) + pos_warnings + res["warnings"]
         self.res, self.md = res, T.render_markdown(res, self.cfg)
         jpath, mpath, _ = tracker_files(self.tdir, self.D)
@@ -306,7 +310,8 @@ class DailyRun:
         if not self.commit:
             return f"dry run, nothing committed → {self.rel(jpath)}"
         if self.already:
-            return f"{self.D} was already committed: clocks not advanced again → {self.rel(jpath)}"
+            nxt = f" (the {self.clock_session} close counts in the next run)" if later else ""
+            return f"{self.D} was already committed: clocks not advanced again{nxt} → {self.rel(jpath)}"
         T.commit_state(self.ws, state, res)
         return f"committed {self.D}: clocks and baseline saved → {self.rel(jpath)}"
 
