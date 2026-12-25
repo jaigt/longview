@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import tempfile
+import textwrap
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -93,7 +94,7 @@ def _entry_link(raw: str) -> str:
 
 
 def _tier_marks(sym: str, tiers: List[dict], a) -> None:
-    """Apply --reset-clock, --resolve and --unresolve to the named tiers, in place."""
+    """Apply reset-clock, --resolve and --unresolve to the named tiers, in place."""
     if (a.by or a.reopen_below) and not a.resolve:
         raise ConfigError("--by and --reopen-below go with --resolve")
     if a.resolve and not (a.by and a.reopen_below):
@@ -110,7 +111,7 @@ def _tier_marks(sym: str, tiers: List[dict], a) -> None:
         raise ConfigError(f"{flag}: {sym} has no tier named '{name}' (tiers: {have})")
 
     if a.reset_clock:
-        t = tier("--reset-clock", a.reset_clock)
+        t = tier("reset-clock", a.reset_clock)
         try:
             on = dt.date.fromisoformat(a.on) if a.on else dt.date.today()
         except ValueError:
@@ -304,6 +305,209 @@ def edit_levels(text: str, sym: str, old: Optional[dict], entry: dict) -> str:
     body = [i for i in children if k < i < next((j for j in children if j > k and _indent(lines[j]) <= ci), end)]
     e = body[-1] + 1 if body else k + 1
     lines[k:e] = _rewrite_block(lines[k:e], old, entry) or _entry_lines(sym, entry, ci)
+    return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------------- tier marks (text edit of one tier)
+MARK_KEYS = ("clock_reset", "resolved_by", "reopen_below")
+_DROP = object()
+
+
+def _outside_quotes(s: str):
+    """(index, char) for each character of `s` that is not inside a quoted scalar."""
+    q, i = None, 0
+    while i < len(s):
+        c = s[i]
+        if q == "'":
+            if c == "'":
+                if s[i + 1:i + 2] == "'":
+                    i += 1
+                else:
+                    q = None
+        elif q == '"':
+            if c == "\\":
+                i += 1
+            elif c == '"':
+                q = None
+        elif c in "'\"" and (i == 0 or s[i - 1] in " \t[{,:"):
+            q = c
+        else:
+            yield i, c
+        i += 1
+
+
+def _split_comment(line: str) -> Tuple[str, str]:
+    """The line as (code, trailing comment with the whitespace before it)."""
+    for i, c in _outside_quotes(line):
+        if c == "#" and (i == 0 or line[i - 1] in " \t"):
+            code = line[:i].rstrip()
+            return code, line[len(code):]
+    return line, ""
+
+
+def _flow_maps(code: str) -> List[Tuple[int, int]]:
+    """(start, end) of each outermost `{...}` in `code`, `end` at its `}`; [] when the braces do not balance."""
+    out: List[Tuple[int, int]] = []
+    depth, start = 0, 0
+    for i, c in _outside_quotes(code):
+        if c == "{":
+            start = i if depth == 0 else start
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth < 0:
+                return []
+            if depth == 0:
+                out.append((start, i))
+    return out if depth == 0 else []
+
+
+def _commas(s: str) -> List[str]:
+    """`s` split at its top-level commas; joining the parts with "," gives `s` back."""
+    depth, cuts = 0, [-1]
+    for i, c in _outside_quotes(s):
+        if c in "[{":
+            depth += 1
+        elif c in "]}":
+            depth -= 1
+        elif c == "," and depth == 0:
+            cuts.append(i)
+    cuts.append(len(s))
+    return [s[a + 1:b] for a, b in zip(cuts, cuts[1:])]
+
+
+def _edit_flow_map(inner: str, changes: Dict[str, Any]) -> Optional[str]:
+    """The text between a flow mapping's braces with `changes` applied, every other byte kept."""
+    core = inner.rstrip()
+    parts = _commas(core)
+    kvs = [re.fullmatch(r"(\s*(\w+)\s*:\s*)(.*?)(\s*)", p, re.S) for p in parts]
+    if not all(kvs):
+        return None
+    for key, val in changes.items():
+        at = next((i for i, m in enumerate(kvs) if m and m.group(2) == key), None)
+        if val is _DROP:
+            if at == 0:
+                return None
+            if at is not None:
+                del parts[at], kvs[at]
+        elif at is None:
+            parts.append(f" {key}: {_flow(val)}")
+            kvs.append(None)
+        else:
+            m = kvs[at]
+            parts[at] = m.group(1) + _flow(val) + m.group(4)
+    return ",".join(parts) + inner[len(core):]
+
+
+def _edit_block_item(item: List[str], changes: Dict[str, Any]) -> Optional[List[str]]:
+    """One `- key: value` block-mapping list item's lines with `changes` applied, every other line kept.
+    None when a key to change does not sit on one line of its own."""
+    item = list(item)
+    ki = len(re.match(r"\s*-\s+", item[0]).group(0))
+    for key, val in changes.items():
+        at = next((j for j in range(1, len(item)) if _content(item[j]) and _indent(item[j]) == ki
+                   and re.match(r"%s\s*:(\s|$)" % key, item[j].strip())), None)
+        if at is None:
+            if re.match(r"%s\s*:(\s|$)" % key, item[0][ki:]):
+                return None
+            if val is not _DROP:
+                last = max(j for j in range(len(item)) if _content(item[j]))
+                item.insert(last + 1, f"{' ' * ki}{key}: {_flow(val)}")
+            continue
+        code, comment = _split_comment(item[at])
+        m = re.fullmatch(r"(\s*\w+\s*:\s+)(\S.*)", code)
+        nxt = next((ln for ln in item[at + 1:] if _content(ln)), None)
+        if m is None or (nxt is not None and _indent(nxt) > ki):
+            return None
+        if val is _DROP:
+            del item[at]
+        else:
+            item[at] = m.group(1) + _flow(val) + comment
+    return item
+
+
+def _tier_slots(lines: List[str], t: int, stop: int) -> List[Tuple[Any, ...]]:
+    """Each tier of the `tiers:` key at line `t` (its value ends before line `stop`), in order:
+    ("flow", line, start, end) for a `{...}` mapping, ("block", first line, last line) for a block mapping."""
+    slots: List[Tuple[Any, ...]] = []
+    i = t
+    while i < stop:
+        code = _split_comment(lines[i])[0]
+        off = code.index(":") + 1 if i == t else 0
+        code = code[off:]
+        m = re.match(r"(\s*)-\s+(?=[^\s{])", code) if i > t else None
+        if m:
+            di = _indent(lines[i])
+            j = i + 1
+            while j < stop and (not _content(lines[j]) or _indent(lines[j]) > di):
+                j += 1
+            last = max(x for x in range(i, j) if _content(lines[x]))
+            slots.append(("block", i, last))
+            i = last + 1
+            continue
+        slots += [("flow", i, s + off, e + off) for s, e in _flow_maps(code)]
+        i += 1
+    return slots
+
+
+def mark_levels(text: str, sym: str, old: dict, entry: dict) -> Optional[str]:
+    """The levels text with only the clock_reset / resolved_by / reopen_below keys that differ between
+    `old` and `entry` edited, on their own tiers; every other byte, comments included, stays. None when
+    the entry is not laid out in a way this can edit in place."""
+    lines = text.split("\n")
+    top = next((i for i, ln in enumerate(lines) if re.fullmatch(r"names\s*:\s*(#.*)?", ln)), None)
+    if top is None:
+        return None
+    end = next((i for i in range(top + 1, len(lines)) if _content(lines[i]) and _indent(lines[i]) == 0), len(lines))
+    children = [i for i in range(top + 1, end) if _content(lines[i])]
+    if not children:
+        return None
+    ci = _indent(lines[children[0]])
+    key_re = re.compile(r" {%d}([\"']?)%s\1\s*:\s*(#.*)?$" % (ci, re.escape(sym)))
+    k = next((i for i in children if key_re.match(lines[i])), None)
+    if k is None:
+        return None
+    body = [i for i in children if k < i < next((j for j in children if j > k and _indent(lines[j]) <= ci), end)]
+    if not body:
+        return None
+    fi = _indent(lines[body[0]])
+    t = next((i for i in body if _indent(lines[i]) == fi and re.match(r"\s*tiers\s*:(\s|$)", lines[i])), None)
+    if t is None:
+        return None
+    stop = next((i for i in body if i > t and (_indent(lines[i]) < fi or (_indent(lines[i]) == fi
+                                               and not re.match(r"\s*-(\s|$)", lines[i])))), body[-1] + 1)
+    olds, news = old.get("tiers") or [], entry.get("tiers") or []
+    slots = _tier_slots(lines, t, stop)
+    if len(slots) != len(olds) or len(news) != len(olds):
+        return None
+    for slot, ot in zip(slots, olds):
+        try:
+            if slot[0] == "flow":
+                got = yaml.safe_load(lines[slot[1]][slot[2]:slot[3] + 1])
+            else:
+                got = (yaml.safe_load(textwrap.dedent("\n".join(lines[slot[1]:slot[2] + 1]))) or [None])[0]
+        except yaml.YAMLError:
+            return None
+        if got != ot:
+            return None
+    for slot, ot, nt in reversed(list(zip(slots, olds, news))):
+        changes = {key: v for key, v in nt.items() if key not in ot or ot[key] != v}
+        changes.update({key: _DROP for key in ot if key not in nt})
+        if not changes:
+            continue
+        if not set(changes) <= set(MARK_KEYS):
+            return None
+        if slot[0] == "flow":
+            ln, s, e = lines[slot[1]], slot[2], slot[3]
+            inner = _edit_flow_map(ln[s + 1:e], changes)
+            if inner is None:
+                return None
+            lines[slot[1]] = ln[:s + 1] + inner + ln[e:]
+        else:
+            item = _edit_block_item(lines[slot[1]:slot[2] + 1], changes)
+            if item is None:
+                return None
+            lines[slot[1]:slot[2] + 1] = item
     return "\n".join(lines)
 
 
@@ -525,8 +729,19 @@ def run_set(cfg: Config, a) -> int:
     was = None if cur is None else cur.get("status", "active")
     entry = build_entry(cfg, sym, cur, a)
     status = entry.get("status", "active")
+    # a mark leaves the prose file alone: its Status and Tiers lines may be hand-written, the check
+    # reads nothing a mark sets, and the unattended run may reset a clock but may not edit the prose
+    mark_only = cur is not None and bool(a.reset_clock or a.resolve or a.unresolve) and not (
+        a.name or a.bucket or a.type or a.sleeves is not None or a.fair is not None or a.tier or a.remove_tier
+        or a.anchor or a.note or a.pending or a.reason)
 
-    new_levels = edit_levels(levels_text, sym, cur, entry)
+    if mark_only:
+        new_levels = mark_levels(levels_text, sym, cur, entry)
+        if new_levels is None:
+            raise ConfigError(f"{lpath.name}: the {sym} tiers are laid out in a way this command cannot edit in place; "
+                              "nothing written")
+    else:
+        new_levels = edit_levels(levels_text, sym, cur, entry)
     try:
         ok = yaml.safe_load(new_levels) == {**raw, "names": {**names, sym: entry}}
     except yaml.YAMLError:
@@ -535,7 +750,8 @@ def run_set(cfg: Config, a) -> int:
         raise ConfigError(f"{lpath.name}: the {sym} entry is laid out in a way this command cannot edit safely; nothing written")
     prose_text = new_prose = None
     if ppath is not None:
-        prose_text = ppath.read_text()
+        prose_text = new_prose = ppath.read_text()
+    if ppath is not None and not mark_only:
         new_prose = edit_prose(prose_text, cfg.aliases.get(sym, sym), entry, was, rename=bool(a.name),
                                anchor=_line(a.anchor), note=_line(a.note), reason=_line(a.reason))
     if new_levels == levels_text and new_prose == prose_text:
@@ -562,20 +778,20 @@ def run_set(cfg: Config, a) -> int:
             for p in new:
                 print(f"- {p}")
             return 1
-        for p in (lpath, ppath):
-            if p is not None and not os.access(p, os.W_OK):
+        writes = [(lpath, new_levels)] + ([(ppath, new_prose)] if ppath is not None and not mark_only else [])
+        for p, _ in writes:
+            if not os.access(p, os.W_OK):
                 raise ConfigError(f"{_rel(cfg, p)} is not writable; nothing changed")
         staged_files = []
         try:
-            for p, text in ((lpath, new_levels), (ppath, new_prose)):
-                if p is not None:
-                    staged_files.append((_stage(p, text), p))
+            for p, text in writes:
+                staged_files.append((_stage(p, text), p))
         except OSError as e:
             for tmp_file, _ in staged_files:
                 tmp_file.unlink(missing_ok=True)
             raise ConfigError(f"could not write next to {_rel(cfg, lpath)} ({e}); nothing changed")
         os.replace(*staged_files[0])
-        if ppath is not None:
+        if len(staged_files) > 1:
             try:
                 os.replace(*staged_files[1])
             except OSError as e:
@@ -584,7 +800,8 @@ def run_set(cfg: Config, a) -> int:
                 raise ConfigError(f"could not write {_rel(cfg, ppath)} ({e}); {_rel(cfg, lpath)} restored, nothing changed")
         verb = f"added as {status}" if cur is None else f"moved {was} → {status}" if was != status else f"updated ({status})"
         detail = f"fair {entry.get('fair_label') or '—'} · {_tiers_text(entry)}" if status == "active" else "no levels"
-        where = _rel(cfg, lpath) + (f" and {_rel(cfg, ppath)} (## {'Active' if status == 'active' else 'Pending'})" if ppath else "")
+        where = _rel(cfg, lpath) + (f" and {_rel(cfg, ppath)} (## {'Active' if status == 'active' else 'Pending'})"
+                                    if len(writes) > 1 else "")
         print(f"{sym}: {verb} · {entry['bucket']} · {entry['type']} · {detail} → {where}")
     pname = ppath.name if ppath else "prose"
     if after:

@@ -11,6 +11,9 @@ the data, done the arithmetic and rendered the working record; you add judgment,
 
 The rules live in the workspace: `AGENTS.md` (confirm-first, the carve-outs, which command owns which
 number) and `conventions.md` (brief layout, budgets, silence rules, the number check).
+Paths below are the defaults. A workspace can name its folders and files differently under `paths:` in
+`longview.yaml`; use the path `longview daily` prints for the brief, and the workspace's own names for
+the rest.
 
 ## 1. Run the day
 

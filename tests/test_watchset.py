@@ -380,3 +380,155 @@ def test_reset_clock_errors_and_set_has_no_such_flag(fresh, lv):
     assert files(fresh) == before
     with pytest.raises(SystemExit):
         set_name(lv, fresh, "GOOG", "--reset-clock", "starter")
+
+
+# ----------------------------------------------------------------------------- tier marks edit in place
+BRK = (("BRK.B", "--name", "Berkshire B", "--bucket", "Value", "--type", "ENTRY", "--fair", "8.50",
+        "--tier", "starter=8.50", "--tier", "fat pitch (1/3)=7", "--anchor", "1.4x book"),
+       ("BRK-B", "--name", "Berkshire dash", "--bucket", "Value", "--type", "ENTRY", "--fair", "500",
+        "--tier", "starter=450", "--tier", "deep value=400", "--anchor", "1.3x book"))
+# hand-written levels for the three names: comments above, between and after items, trailing comments,
+# block-mapping items, a flow sequence, a value written `8.50`, and one key the command never writes
+HAND = '''\
+  GOOG:   # Alphabet
+    name: Alphabet
+    type: ADD
+    bucket: Compounder
+    sleeves: [main]
+    status: active
+    fair: 260
+    fair_label: "~$260"
+    tiers:
+      # Alphabet tiers
+      - {name: starter, level: 260}   # at fair
+      # between
+      - { name: fat pitch, level: 235 }  # deep
+      # after the list
+    no_add: []
+  BRK.B:
+    name: Berkshire B
+    type: ENTRY
+    bucket: Value
+    sleeves: [main]
+    status: active
+    fair: 8.50
+    fair_label: "~$8.50"
+    tiers:
+    # Berkshire tiers
+    - name: starter
+      level: 8.50   # half
+      clock_reset: 2026-07-20
+    # between
+    - name: fat pitch (1/3)
+      level: 7    # deep
+  BRK-B:
+    name: Berkshire dash
+    type: ENTRY
+    bucket: Value
+    sleeves: [main]
+    status: active
+    fair: 500
+    fair_label: "~$500"
+    tiers: [{name: starter, level: 450, clock_reset: 2026-07-20}, {name: deep value, level: 400}]  # flow
+'''
+HAND_PROSE = {
+    "GOOG": ("- **Status:** ACTIVE since 2026-03 (core compounder)\n"
+             "- **Tiers:** starter $260 (at fair; scale in 1/3) · fat pitch $235, clock reset 2026-07-20 after the pass\n"),
+    "BRK.B": "- **Status:** ACTIVE (hand)\n- **Tiers:** starter $8.50 · fat pitch (1/3) $7 · by hand\n",
+    "BRK-B": "- **Status:** ACTIVE (hand)\n- **Tiers:** starter $450 · deep value $400 · by hand\n",
+}
+
+
+@pytest.fixture
+def hand(fresh, lv):
+    """GOOG, BRK.B and BRK-B with hand-written levels (HAND) and hand-written Status and Tiers lines."""
+    for args in (ARM,) + BRK:
+        assert set_name(lv, fresh, *args)[0] == 0
+    lp, pp = fresh / "context/levels.yaml", fresh / "context/watch-config.md"
+    text = lp.read_text()
+    lp.write_text(text[:text.index("  GOOG:\n")] + HAND + text[text.index("# Example (invented"):])
+    prose = pp.read_text()
+    for sym, lines in HAND_PROSE.items():
+        sec = prose.split(f"### {sym} — ", 1)[1].split("\n### ", 1)[0].split("\n## ", 1)[0]
+        body = [ln for ln in sec.split("\n") if not ln.startswith(("- **Status:**", "- **Tiers:**"))]
+        prose = prose.replace(sec, body[0] + "\n" + lines + "\n".join(body[1:]))
+    pp.write_text(prose)
+    assert_clean(lv, fresh)
+    return fresh
+
+
+def rc(lv, ws, *args):
+    return lv("tracker", "--workspace", ws, "reset-clock", *args)
+
+
+@pytest.mark.parametrize("sym, tier, old, new", [
+    ("GOOG", "fat pitch", "      - { name: fat pitch, level: 235 }  # deep\n",
+     "      - { name: fat pitch, level: 235, clock_reset: 2026-03-02 }  # deep\n"),
+    ("GOOG", "starter", "      - {name: starter, level: 260}   # at fair\n",
+     "      - {name: starter, level: 260, clock_reset: 2026-03-02}   # at fair\n"),
+    ("BRK.B", "starter", "      clock_reset: 2026-07-20\n", "      clock_reset: 2026-03-02\n"),
+    ("BRK.B", "fat pitch (1/3)", "      level: 7    # deep\n", "      level: 7    # deep\n      clock_reset: 2026-03-02\n"),
+    ("brk-b", "starter", "level: 450, clock_reset: 2026-07-20}", "level: 450, clock_reset: 2026-03-02}"),
+    ("BRK-B", "deep value", "{name: deep value, level: 400}]", "{name: deep value, level: 400, clock_reset: 2026-03-02}]"),
+])
+def test_reset_clock_changes_one_tier_in_place(hand, lv, sym, tier, old, new):
+    levels, prose = files(hand)
+    assert levels.count(old) == 1
+    code, out = rc(lv, hand, sym, tier, "--on", "2026-03-02")
+    assert code == 0, out
+    assert files(hand) == (levels.replace(old, new), prose)
+    assert_clean(lv, hand)
+    code, out = rc(lv, hand, sym, tier, "--on", "2026-03-02")
+    assert code == 0 and "no change" in out and files(hand) == (levels.replace(old, new), prose)
+
+
+@pytest.mark.parametrize("sym, tier, old, new", [
+    ("GOOG", "fat pitch", "level: 235 }  # deep", "level: 235, resolved_by: '[[2026-03-02-GOOG-pass]]', reopen_below: 210 }  # deep"),
+    ("BRK.B", "starter", "      clock_reset: 2026-07-20\n",
+     "      clock_reset: 2026-07-20\n      resolved_by: '[[2026-03-02-GOOG-pass]]'\n      reopen_below: 210\n"),
+    ("BRK-B", "starter", "clock_reset: 2026-07-20}",
+     "clock_reset: 2026-07-20, resolved_by: '[[2026-03-02-GOOG-pass]]', reopen_below: 210}"),
+])
+def test_resolve_then_unresolve_edits_one_tier_and_round_trips(hand, lv, sym, tier, old, new):
+    before = files(hand)
+    code, out = set_name(lv, hand, sym, "--resolve", tier, "--by", "2026-03-02-GOOG-pass", "--reopen-below", "210")
+    assert code == 0, out
+    assert files(hand) == (before[0].replace(old, new), before[1])
+    assert_clean(lv, hand)
+    code, out = set_name(lv, hand, sym, "--unresolve", tier)
+    assert code == 0, out
+    assert files(hand) == before
+
+
+def test_a_mark_does_not_write_the_prose_file(hand, lv):
+    """The unattended run may reset a clock but may not edit the prose file."""
+    if os.geteuid() == 0:
+        pytest.skip("root ignores file modes")
+    pp = hand / "context/watch-config.md"
+    pp.chmod(0o444)
+    try:
+        code, out = rc(lv, hand, "GOOG", "starter")
+    finally:
+        pp.chmod(0o644)
+    assert code == 0, out
+    assert "context/watch-config.md" not in out.splitlines()[0]
+    assert _tier(hand, "GOOG", "starter")["clock_reset"] == dt.date.today()
+    before = files(hand)
+    code, out = rc(lv, hand, "GOOG", "starter")
+    assert code == 0 and "GOOG: no change" in out and files(hand) == before
+
+
+def test_resolve_then_unresolve_on_generated_files_round_trips(fresh, lv):
+    set_name(lv, fresh, *ARM)
+    before = files(fresh)
+    assert set_name(lv, fresh, "GOOG", "--resolve", "fat pitch", "--by", "x", "--reopen-below", "210")[0] == 0
+    assert set_name(lv, fresh, "GOOG", "--unresolve", "fat pitch")[0] == 0
+    assert files(fresh) == before
+
+
+def test_mark_errors_name_the_command_typed(fresh, lv):
+    set_name(lv, fresh, *ARM)
+    code, out = rc(lv, fresh, "GOOG", "nope")
+    assert code == 2 and "reset-clock: GOOG has no tier named 'nope'" in out and "--reset-clock" not in out
+    code, out = set_name(lv, fresh, "GOOG", "--resolve", "nope", "--by", "x", "--reopen-below", "5")
+    assert code == 2 and "--resolve: GOOG has no tier named 'nope'" in out
