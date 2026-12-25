@@ -27,10 +27,14 @@ readonly_prefix='^(get|list|read|search|describe|show|fetch|query|lookup|find|vi
 # Unambiguous action stems match anywhere, including run together (bulkcancel, autoclose); short words
 # that also occur inside harmless names (new/news, set/asset, fund/fundamentals) match only as whole tokens.
 action='execut|place|submit|send|creat|cancel|close|modif|replac|amend|updat|delet|reset|remov|appl[yi]|simulat|liquidat|exercis|transfer|withdraw|deposit|buy|sell|rebalanc|paper_?trad|(^|_)(new|open|fund|run|do|make|set|add|paper|short|cover|trade|order)(_|$)|(new|open|market|limit|stop)_?(order|trade|position)'
-# A record noun after order/trade (get_order_history) is a read, not the action word, and so is "open"
-# before what is being listed (get_open_positions).
-checked=$(printf '%s' "$name" | sed -E 's/(order|trade)_(history|status|details|info|book)/\2/g; s/open_(orders|positions|position|interest)/\1/g')
-if printf '%s' "$name" | grep -Eq "$readonly_prefix" && ! printf '%s' "$checked" | grep -Eq "$action"; then
+# Two shapes of read contain an action word: a record noun after order/trade (get_order_history) and
+# "open" before what is listed (get_open_positions). They are exempt only as the whole name, so
+# check_and_open_position still reads as an action.
+plain_read='^(get|list|read|show|fetch|query|view|search|find)_(all_|my_|account_)?(open_(orders|positions?|interest)|(order|trade)s?_(history|status|details|info|book))$'
+if printf '%s' "$name" | grep -Eq "$plain_read"; then
+  exit 0
+fi
+if printf '%s' "$name" | grep -Eq "$readonly_prefix" && ! printf '%s' "$name" | grep -Eq "$action"; then
   exit 0
 fi
 deny "longview is research only: $tool looks like it places, changes or simulates trades or portfolios, and longview workspaces refuse such tools. Describe the trade to the person instead; they place any order themselves."

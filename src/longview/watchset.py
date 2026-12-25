@@ -112,9 +112,12 @@ def _tier_marks(sym: str, tiers: List[dict], a) -> None:
     if a.reset_clock:
         t = tier("--reset-clock", a.reset_clock)
         try:
-            t["clock_reset"] = dt.date.fromisoformat(a.on) if a.on else dt.date.today()
+            on = dt.date.fromisoformat(a.on) if a.on else dt.date.today()
         except ValueError:
             raise ConfigError(f"--on: '{a.on}' is not a date (YYYY-MM-DD)")
+        if on > dt.date.today():   # a reset dated ahead would stop the clock counting until then
+            raise ConfigError(f"--on: {on} is in the future; a clock is reset from today or an earlier date")
+        t["clock_reset"] = on
     if a.resolve:
         t = tier("--resolve", a.resolve)
         t["resolved_by"] = _entry_link(a.by)

@@ -375,6 +375,8 @@ def test_reset_clock_errors_and_set_has_no_such_flag(fresh, lv):
     assert code == 2 and "ZZZ is not in levels.yaml" in out
     code, out = rc("GOOG", "starter", "--on", "soon")
     assert code == 2 and "not a date" in out
+    code, out = rc("GOOG", "starter", "--on", "2999-01-01")
+    assert code == 2 and "in the future" in out
     assert files(fresh) == before
     with pytest.raises(SystemExit):
         set_name(lv, fresh, "GOOG", "--reset-clock", "starter")
