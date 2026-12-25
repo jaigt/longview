@@ -448,6 +448,8 @@ def test_status_shows_read_pending_and_calls(fresh, lv):
         "BBB": {"tiers": [tier(True)]}, "AAA": {"tiers": [tier(True), tier(False)]}, "CCC": {"tiers": [tier(True, True)]}}}))
     code, out = lv("status", "--workspace", str(fresh))
     assert out.strip().endswith("· read pending · calls: 2 (AAA, BBB)")
+    note(fresh / "journal/2026-03-02-AAA-pass.md", {**JOURNAL_OK, "decided": "2026-03-02"})   # answered since
+    assert lv("status", "--workspace", str(fresh))[1].strip().endswith("· read pending · calls: 1 (BBB)")
     (tdir / "tracker-2026-03-02.json").write_text("{not json")
     brief.write_text("garbage")
     code, out = lv("status", "--workspace", str(fresh))

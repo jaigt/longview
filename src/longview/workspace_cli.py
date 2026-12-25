@@ -162,9 +162,14 @@ def _waiting(cfg, notes) -> str:
         if b.fm.get("model_free") is not True and placeholders(read):
             out.append("read pending")
         try:
-            res = json.loads(tracker_files(tracker_dir(cfg), latest.stem[len("brief-"):])[0].read_text())
-            syms = sorted(sym for sym, r in res["rows"].items()
-                          if any((t["tripped"] or t["logged_trip"]) and not t.get("resolved") for t in r["tiers"]))
+            day = latest.stem[len("brief-"):]
+            res = json.loads(tracker_files(tracker_dir(cfg), day)[0].read_text())
+            from .notes import journal_entries
+            # a decision logged since that tracker run answers the call before the next run clears it
+            decided = {str(e.fm.get("ticker")) for e in journal_entries(notes.journal_dir, notes.journal_index)[0]
+                       if str(e.fm.get("decided")) >= day}
+            syms = sorted(sym for sym, r in res["rows"].items() if sym not in decided
+                          and any((t["tripped"] or t["logged_trip"]) and not t.get("resolved") for t in r["tiers"]))
         except Exception:
             syms = []
         if syms:
