@@ -323,7 +323,8 @@ def edit_prose(text: str, heading: str, entry: dict, was: Optional[str], *, rena
     target = "Active" if entry.get("status", "active") == "active" else "Pending"
 
     def is_h2(ln: str, title: Optional[str] = None) -> bool:
-        return ln.startswith("## ") and (title is None or ln[3:].strip().lower() == title.lower())
+        # an existing file may qualify the heading: "## Pending (armed later)"
+        return ln.startswith("## ") and (title is None or re.match(rf"{title}\b", ln[3:].strip(), re.I) is not None)
 
     h = next((i for i, ln in enumerate(lines) if (m := _HEADING.match(ln)) and m.group(1) == heading), None)
     body: List[str] = []

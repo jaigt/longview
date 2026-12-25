@@ -108,6 +108,17 @@ def test_pend_a_name(fresh, lv):
     assert lv("tracker", "--workspace", fresh, "symbols")[1].strip() == "symbols to quote:"
 
 
+def test_a_qualified_section_heading_is_still_the_section(fresh, lv):
+    prose = fresh / "context/watch-config.md"
+    text = prose.read_text()
+    assert "\n## Pending\n" in text
+    prose.write_text(text.replace("\n## Pending\n", "\n## Pending (armed later)\n"))
+    assert set_name(lv, fresh, *PEND)[0] == 0
+    assert prose.read_text().count("\n## Pending") == 1
+    section(fresh, "Pending (armed later)", "V")
+    assert_clean(lv, fresh)
+
+
 def test_pending_to_active_moves_the_section_and_back(fresh, lv):
     set_name(lv, fresh, *ARM)
     set_name(lv, fresh, *PEND)

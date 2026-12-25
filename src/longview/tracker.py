@@ -549,7 +549,7 @@ def check_config(ws: Workspace, levels: dict) -> List[str]:
         if n.get("status") == "active" and not re.search(r"\bACTIVE\b", sec):
             problems.append(f"{sym}: YAML says active but the section does not say ACTIVE")
     yaml_syms = {alias.get(str(s), str(s)) for s in levels["names"]}
-    active_md = re.search(r"^## Active\n(.*?)^## ", md, re.S | re.M)
+    active_md = re.search(r"^## Active\b[^\n]*\n(.*?)^## ", md, re.S | re.M)
     if active_md:
         for m in re.finditer(r"^### ([A-Z0-9][A-Z0-9.\-]*)\b", active_md.group(1), re.M):
             if m.group(1) not in yaml_syms:
