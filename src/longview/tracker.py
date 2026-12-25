@@ -87,6 +87,19 @@ def load_quotes(paths: List[str], overrides: List[str]) -> Dict[str, Dict[str, O
     return out
 
 
+def quotes_session(paths: List[str]) -> Optional[str]:
+    """The session date the quotes files carry (`quotes fetch` files have one), or None when a file
+    has none or the files disagree: the caller then counts clocks by the run date."""
+    dates = set()
+    for p in paths or []:
+        data = load_json(p)
+        try:
+            dates.add(dt.date.fromisoformat(str(data["date"])).isoformat())
+        except (TypeError, KeyError, ValueError):
+            return None
+    return dates.pop() if len(dates) == 1 else None
+
+
 def kv_list(items: List[str]) -> Dict[str, float]:
     d = {}
     for it in items or []:
@@ -143,7 +156,11 @@ def compute_portfolios(cfg: Config, positions: dict) -> Dict[str, dict]:
 
 
 def compute(cfg: Config, levels: dict, quotes: dict, home: Dict[str, float], fx: Dict[str, float],
-            state: dict, today: dt.date, positions: dict, alerts: List[dict]) -> dict:
+            state: dict, today: dt.date, positions: dict, alerts: List[dict],
+            session: Optional[str] = None) -> dict:
+    """`session` is the date of the price bars the spots come from. A clock counts sessions, so it is
+    the clock day when known; without it (overrides, a file with no date) the run date is."""
+    day = session or today.isoformat()
     band = levels.get("proximity_band_pct", 10) / 100
     move_flag = levels.get("move_flag_pct", 3) / 100
     prior = [d for d in state.get("runs", {}) if d < today.isoformat()]
@@ -209,10 +226,13 @@ def compute(cfg: Config, levels: dict, quotes: dict, home: Dict[str, float], fx:
             if resolved:
                 tripped, logged_trip = False, False
             counts_today = tripped or logged_trip
-            count_after = clk["count"] + (1 if (counts_today and today.isoformat() not in clk["dates"]) else 0)
+            since = clk.get("count_since")
+            advances = counts_today and day not in clk["dates"] and (since is None or day >= str(since))
+            count_after = clk["count"] + (1 if advances else 0)
             tiers.append({"name": t["name"], "level": lvl, "dist": dist, "tripped": tripped,
                           "logged_trip": logged_trip, "clock_key": key, "clock_before": clk,
                           "clock_after": count_after, "counts_today": counts_today,
+                          "clock_day": day, "advances": advances,
                           "resolved": resolved, "resolved_by": t.get("resolved_by"), "reopen_below": reopen,
                           "touched": touched})
         # nearest = closest tier from above; if any tripped, the deepest tripped
@@ -307,7 +327,7 @@ def compute(cfg: Config, levels: dict, quotes: dict, home: Dict[str, float], fx:
             pp = portfolios[cfg.sleeves[key].portfolio]["active_positions"][sym]
             w["pct_of_portfolio"], w["concentrated"] = pp["pct_of_portfolio"], pp["concentrated"]
 
-    return {"date": today.isoformat(), "last_commit": last_date, "rows": rows, "sizing": sizing,
+    return {"date": today.isoformat(), "session": session, "last_commit": last_date, "rows": rows, "sizing": sizing,
             "portfolios": portfolios, "positions": positions,
             "fx": fx_used, "warnings": warnings, "alerts_since_last": alerts}
 
@@ -503,12 +523,14 @@ def commit_state(ws: Workspace, state: dict, res: dict) -> None:
         for t in r["tiers"]:
             clk = dict(t["clock_before"])
             dates = list(clk.get("dates", []))
-            if t["counts_today"] and today not in dates:
-                dates.append(today)
+            if t["advances"]:
+                dates.append(t["clock_day"])
             # `count` is authoritative (it may have been seeded above len(dates))
             state["clocks"][t["clock_key"]] = {"count": t["clock_after"], "count_since": clk.get("count_since"),
                                                "dates": dates}
     state["runs"][today] = snap
+    if res.get("session"):
+        state.setdefault("sessions", {})[today] = res["session"]
     state["last_commit"] = today
     state["fx"].update(res["fx"])
     ws.save_state(state)

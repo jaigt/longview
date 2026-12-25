@@ -2,7 +2,7 @@
 
     quotes    fetch the session's closes (or read --offline-quotes FILE)      critical
     market    the backdrop set (data.market_context), recorded as evidence
-    tracker   compute, save tracker-DATE.json/.md, commit clocks once per date  critical
+    tracker   compute, save tracker-DATE.json/.md, commit the date (clocks count sessions)  critical
     snapshot  built from the saved tracker-DATE.json                            critical
     diff      against the previous snapshot; saved as diff-DATE.json
     charts    SVG + HTML from the snapshot
@@ -22,6 +22,8 @@ The day's tracker output lives in one place, `<state_dir>/tracker/` (see validat
 
 Re-running a date: the tracker commits a date once (a re-run does not touch the clocks), the other
 outputs are rewritten, and an existing brief keeps its read and anything outside the generated blocks.
+A new date whose newest session is one already committed (a market holiday, or data not in yet) stops
+after the quotes stage, successfully: no brief, nothing committed, a runs line with "status": "no-session".
 `--no-commit` writes everything under `<state_dir>/dry-run/DATE/` (its own evidence log and runs log
 included) and changes nothing else.
 """
@@ -98,6 +100,10 @@ class Skip(Exception):
     pass
 
 
+class NoNewSession(Exception):
+    pass
+
+
 @dataclass
 class Outcome:
     status: str          # ok | skipped | failed | not run
@@ -138,7 +144,9 @@ class DailyRun:
         self.log = EvidenceLog(evidence_path(self.base))
         self.outcomes: Dict[str, Outcome] = {}
         self.provider = None
-        self.session: Optional[str] = None
+        self.session: Optional[str] = None        # the marks' date, shown in the brief
+        self.clock_session: Optional[str] = None  # the same when the quotes carry it; None when they do not
+        self.idle: Optional[str] = None
         self.market: Optional[dict] = None
         self.diff: Optional[dict] = None
         self.prev_snapshot: Optional[str] = None
@@ -167,20 +175,24 @@ class DailyRun:
         start = self.now()
         if not self.commit and self.base.exists():
             shutil.rmtree(self.base)  # a dry run never mixes with an earlier one's outputs
-        stopped = None
+        halt = None
         for name in STAGES:
-            if stopped:
-                self.outcomes[name] = Outcome("not run", f"stopped after {stopped} failed")
+            if halt:
+                self.outcomes[name] = Outcome("not run", halt)
                 continue
             try:
                 self.outcomes[name] = Outcome("ok", getattr(self, "stage_" + name)() or "")
             except Skip as e:
                 self.outcomes[name] = Outcome("skipped", str(e))
+            except NoNewSession as e:
+                self.idle = str(e)
+                self.outcomes[name] = Outcome("ok", self.idle)
+                halt = self.idle
             except Exception as e:  # any error is that stage's failure, reported by name
                 msg = str(e) or type(e).__name__
                 self.outcomes[name] = Outcome("failed", msg)
                 if name in CRITICAL:
-                    stopped = name
+                    halt = f"stopped after {name} failed"
             finally:
                 self.log.flush()
         code = 1 if any(o.status == "failed" for o in self.outcomes.values()) else 0
@@ -188,6 +200,8 @@ class DailyRun:
                 "start": start.isoformat(timespec="seconds"), "end": self.now().isoformat(timespec="seconds"),
                 "session": self.session, "stages": {n: self.outcomes[n].log_text() for n in STAGES},
                 "output": self.rel(self.brief_written) if self.brief_written else None, "exit": code}
+        if self.idle:
+            line.update(status="no-session", note=self.idle)
         self.runs_log.parent.mkdir(parents=True, exist_ok=True)
         with open(self.runs_log, "a") as f:
             f.write(json.dumps(line, sort_keys=False) + "\n")
@@ -207,9 +221,11 @@ class DailyRun:
             home, fx = _quote_extras([str(p)])
             session = data.get("date") if isinstance(data, dict) else None
             try:
-                self.session = dt.date.fromisoformat(str(session)).isoformat() if session else self.D
+                self.clock_session = dt.date.fromisoformat(str(session)).isoformat() if session else None
             except ValueError:
                 raise StageFailed(f"{p.name}: date {session!r} is not YYYY-MM-DD")
+            self.session = self.clock_session or self.D
+            self.check_new_session()
             syms, hneed, fxneed = Q.needed_symbols(self.cfg, self.levels)
             missing = [s for s in syms if not ((quotes.get(s) or {}).get("last") or (quotes.get(s) or {}).get("prev_close"))]
             missing += [h for h in hneed if h not in home] + [x for x in fxneed if x not in fx]
@@ -230,14 +246,30 @@ class DailyRun:
         from .data.prices import get_provider
         self.provider = get_provider(self.cfg.price_provider)
         res = Q.fetch_quotes(self.cfg, self.levels, self.provider, self.log, date=None, today=self.date)
+        self.session = self.clock_session = res["date"]
+        self.check_new_session()
         path = Q.write_quotes_file(self.base, res)
-        self.session, self.quotes_file, self.provider_name = res["date"], path, self.provider.name
+        self.quotes_file, self.provider_name = path, self.provider.name
         if res["failures"]:
             raise StageFailed("no close for " + "; ".join(f"{s}: {why}" for s, why in sorted(res["failures"].items())))
         self.quotes = T.load_quotes([str(path)], [])
         self.home, self.fx = _quote_extras([str(path)])
         warn = "".join(f"; warning: {w}" for w in res.get("warnings", []))
         return f"{len(res['detail'])} closes for the {self.session} session ({self.provider.name}) → {self.rel(path)}{warn}"
+
+    def check_new_session(self) -> None:
+        """Stop, successfully, when this would be a new latest commit but its session is not newer than
+        one already committed. A first run, a re-run of a committed date (it refreshes the brief) and an
+        earlier date (the tracker refuses the rewind) go on; so does a session the quotes do not carry."""
+        if not self.clock_session:
+            return
+        state = self.ws.load_state()
+        runs = sorted(state.get("runs", {}))
+        if not runs or self.D <= runs[-1]:
+            return
+        seen = max(state.get("sessions", {}).values(), default=None)
+        if seen and self.clock_session <= seen:
+            raise NoNewSession(f"no new session since {seen} (market closed or data not in yet): nothing to do")
 
     def stage_market(self) -> str:
         from .data import market as M
@@ -264,9 +296,9 @@ class DailyRun:
         prior = [d for d in runs if d < self.D]
         self.last_commit = max(prior) if prior else None
         alerts = self.ws.alerts_since(self.last_commit, self.date)
-        res = T.compute(self.cfg, self.levels, self.quotes, self.home, self.fx, state, self.date, positions, alerts)
+        res = T.compute(self.cfg, self.levels, self.quotes, self.home, self.fx, state, self.date, positions, alerts,
+                        session=self.clock_session)
         res["warnings"] = T.check_config(self.ws, self.levels) + pos_warnings + res["warnings"]
-        res["session"] = self.session
         self.res, self.md = res, T.render_markdown(res, self.cfg)
         jpath, mpath, _ = tracker_files(self.tdir, self.D)
         self._write(jpath, json.dumps(res, indent=1, default=str) + "\n")
@@ -514,6 +546,21 @@ class DailyRun:
         return "\n".join(out)
 
 
+def last_run_idle(state_dir: Path) -> Optional[str]:
+    """What the newest committed daily run said if it found no new session, else None."""
+    p = state_dir / RUNS_LOG
+    last = None
+    if p.is_file():
+        for raw in p.read_text().splitlines():
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(line, dict) and line.get("job", "daily") == "daily" and line.get("mode", "commit") == "commit":
+                last = line
+    return last.get("note") if last and last.get("status") == "no-session" else None
+
+
 # ----------------------------------------------------------------------------- CLI
 def add_commands(top, ws_help: str) -> None:
     dp = top.add_parser("daily", help="the day's deterministic run: quotes, tracker, snapshot, diff, charts, "
@@ -540,6 +587,9 @@ def run_daily(args) -> int:
                    offline=Path(args.offline_quotes).expanduser() if args.offline_quotes else None,
                    model_free=args.model_free)
     code = run.run()
+    if run.idle:
+        print(f"longview daily {run.D}{'' if run.commit else ' (dry run)'}: {run.idle}")
+        return code
     print(f"longview daily {run.D} ({'commit' if run.commit else 'dry run'})")
     for n in STAGES:
         o = run.outcomes[n]

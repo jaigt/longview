@@ -259,6 +259,11 @@ class Runner:
         ok = self.step("daily", _longview_cmd("daily", *ws), STEP_TIMEOUT["daily"])
         if self.job != "brief":
             return
+        from .daily import last_run_idle
+        idle = ok and last_run_idle(self.cfg.state_dir)
+        if idle:
+            self.steps["agent"] = f"not run: {idle}"
+            return
         brief = self._brief_path()
         if not ok and not (brief and brief.exists()):
             self.steps["agent"] = "not run: no brief"

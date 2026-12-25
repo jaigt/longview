@@ -41,13 +41,35 @@ class Workspace:
     def load_state(self) -> dict:
         if self.state_path.exists():
             with open(self.state_path) as f:
-                return json.load(f)
-        return {"last_commit": None, "fx": {}, "runs": {}, "clocks": {}}
+                state = json.load(f)
+            if "sessions" not in state:
+                self._date_clocks_by_session(state)
+            return state
+        return {"last_commit": None, "fx": {}, "runs": {}, "clocks": {}, "sessions": {}}
+
+    def _date_clocks_by_session(self, state: dict) -> None:
+        """A state file from before clocks counted sessions holds run dates in its clocks. The saved
+        tracker output of each `longview daily` run names the session it read: re-date those clock
+        days by it and record the run's session. A run date with no saved session stays as it is."""
+        from .validate import tracker_dir
+        folder = tracker_dir(self.cfg)
+        wanted = set(state.get("runs", {})) | {d for c in state.get("clocks", {}).values() for d in c.get("dates", [])}
+        seen = {}
+        for d in sorted(wanted):
+            try:
+                s = json.loads((folder / f"tracker-{d}.json").read_text()).get("session")
+                seen[d] = dt.date.fromisoformat(str(s)).isoformat()
+            except (OSError, ValueError, AttributeError):
+                continue
+        for c in state.get("clocks", {}).values():
+            c["dates"] = list(dict.fromkeys(seen.get(d, d) for d in c.get("dates", [])))
+        state["sessions"] = {d: s for d, s in seen.items() if d in state.get("runs", {})}
 
     def save_state(self, state: dict) -> None:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         keys = sorted(state["runs"])[-40:]  # keep the last 40 snapshots
         state["runs"] = {k: state["runs"][k] for k in keys}
+        state["sessions"] = {k: v for k, v in state.get("sessions", {}).items() if k in state["runs"]}
         with open(self.state_path, "w") as f:
             json.dump(state, f, indent=1, sort_keys=True)
 

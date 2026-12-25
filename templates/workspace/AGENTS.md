@@ -73,7 +73,7 @@ set has no source, so it stays out of the read.
 |---|---|
 | quotes | the latest session's closes and previous closes → `state/quotes/quotes-SESSION.json` |
 | market | the backdrop set in `longview.yaml` `data.market_context` (default: SPY, QQQ, IWM, VIX, 10-year yield) |
-| tracker | `state/tracker/tracker-DATE.json` and `.md`; commits the trip clocks once per date |
+| tracker | `state/tracker/tracker-DATE.json` and `.md`; commits the date, advancing each trip clock once per session |
 | snapshot | `state/snapshots/DATE.json`, built from `tracker-DATE.json` |
 | diff | what changed since the previous snapshot → `state/tracker/diff-DATE.json` |
 | charts | trip ladder, allocation and the rest → `state/charts/DATE/` |
@@ -91,8 +91,10 @@ Then an agent writes the read (the `morning-brief` skill) and runs
 - **Failures are loud.** Exit 1 names the failed stage, and `state/runs.jsonl` gets one line per run.
   A failed quotes, tracker, snapshot or brief stage stops the run and writes no brief. Any other failed
   stage is listed in the brief's `failed_stages`, and `validate --brief` fails until a re-run succeeds.
-- **Re-running a date is safe.** Clocks are committed once per date. A re-run rewrites the generated
-  blocks and keeps a written read and any lines added outside the blocks.
+- **Re-running a date is safe.** Clocks count sessions (the closes' date), not runs. A re-run rewrites the
+  generated blocks and keeps a written read and any lines added outside the blocks.
+- **No new session, nothing to do.** On a later date that sees no newer closes (a market holiday, or data
+  not in yet), `daily` says so in one line, writes no brief, commits nothing and exits 0.
 - `--no-commit` writes everything under `state/dry-run/DATE/` and changes nothing else.
   `--offline-quotes FILE` uses a saved quotes file instead of fetching. `--model-free` marks a brief
   no agent will write, so it validates without a read.

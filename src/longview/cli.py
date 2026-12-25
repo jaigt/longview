@@ -54,6 +54,13 @@ def _quote_extras(paths: List[str]) -> tuple:
 WS_HELP = "workspace root containing longview.yaml (default: search upward from cwd)"
 
 
+def _session(args) -> Optional[str]:
+    """The quotes files' session date, unless a price on the command line replaces one of theirs."""
+    if args.quote or args.home or args.fx:
+        return None
+    return T.quotes_session(args.quotes)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="longview")
     top = ap.add_subparsers(dest="group", required=True)
@@ -89,7 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
     pc.add_argument("key", nargs="?", help='clock key "SYM|tier name"')
     pc.add_argument("--set", type=int, help="set the count")
     pc.add_argument("--since", help="count_since date YYYY-MM-DD")
-    pc.add_argument("--dates", help="comma-separated run dates already counted")
+    pc.add_argument("--dates", help="comma-separated session dates already counted")
     from .watchset import add_command as add_set_command
     add_set_command(sub)                  # tracker set
     from .watchset import add_reset_clock
@@ -362,7 +369,7 @@ def run_tracker(args) -> int:
     positions, pos_warnings = _positions(args.positions, cfg, quotes)
     prior = [d for d in state.get("runs", {}) if d < today.isoformat()]
     alerts = ws.alerts_since(max(prior) if prior else None, today) if args.cmd == "render" else []
-    res = T.compute(cfg, levels, quotes, home, fx, state, today, positions, alerts)
+    res = T.compute(cfg, levels, quotes, home, fx, state, today, positions, alerts, session=_session(args))
     res["warnings"] = pos_warnings + res["warnings"]
     if args.cmd == "render":
         res["warnings"] = T.check_config(ws, levels) + res["warnings"]
@@ -375,7 +382,9 @@ def run_tracker(args) -> int:
         sys.stdout.write(T.render_markdown(res, cfg))
         if args.commit:
             T.commit_state(ws, state, res)
-            sys.stdout.write(f"\n<!-- state committed for {res['date']} → {ws.state_path.relative_to(ws.root)} -->\n")
+            day = (f"clocks counted the {res['session']} session" if res["session"] else
+                   "the quotes carry no session date, so clocks counted the run date")
+            sys.stdout.write(f"\n<!-- state committed for {res['date']} ({day}) → {ws.state_path.relative_to(ws.root)} -->\n")
         return 0
     sys.stdout.write(T.run_watch(ws, res, args.append_alerts))
     return 0
@@ -410,7 +419,7 @@ def run_snapshot(args) -> int:
     positions, pos_warnings = _positions(args.positions, cfg, quotes)
     prior = [d for d in state.get("runs", {}) if d < today.isoformat()]
     alerts = ws.alerts_since(max(prior) if prior else None, today)
-    res = T.compute(cfg, levels, quotes, home, fx, state, today, positions, alerts)
+    res = T.compute(cfg, levels, quotes, home, fx, state, today, positions, alerts, session=_session(args))
     res["warnings"] = pos_warnings + res["warnings"]
     path = SN.write(cfg, SN.build(cfg, levels, res, positions))
     print(f"snapshot {res['date']} → {path}")

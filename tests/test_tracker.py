@@ -75,6 +75,64 @@ def test_at_three_message(ws, run):
     assert "AT 3: log the pass, reset the clock" in out
 
 
+def dated(ws, name, prices, session):
+    """A quotes file carrying its session date, as `quotes fetch` writes one."""
+    p = Path(write_quotes(ws, name, prices))
+    p.write_text(json.dumps({"date": session, "quotes": json.loads(p.read_text())}))
+    return str(p)
+
+
+def test_clocks_count_sessions_not_run_dates(ws, run):
+    key = "AAA|starter"
+    s1 = dated(ws, "s1.json", {**BASE, "AAA": 88.0}, "2026-03-02")
+    for d in ("2026-03-02", "2026-03-03", "2026-03-04"):     # one session, seen on three run dates
+        _, out = run("render", "--quotes", s1, "--date", d, "--commit")
+    assert state(ws)["clocks"][key] == {"count": 1, "count_since": "2026-01-01", "dates": ["2026-03-02"]}
+    assert "`trip 1/3`" in out and "AT 3" not in out and "clocks counted the 2026-03-02 session" in out
+    run("render", "--quotes", dated(ws, "s2.json", {**BASE, "AAA": 88.0}, "2026-03-04"), "--date", "2026-03-05", "--commit")
+    assert state(ws)["clocks"][key]["dates"] == ["2026-03-02", "2026-03-04"]
+    assert state(ws)["sessions"]["2026-03-05"] == "2026-03-04"
+
+
+def test_without_a_session_date_clocks_count_the_run_date(ws, run):
+    from longview import tracker as T
+    s1 = dated(ws, "s1.json", {**BASE, "AAA": 88.0}, "2026-03-02")
+    run("render", "--quotes", s1, "--date", "2026-03-02", "--commit")
+    _, out = run("render", "--quotes", s1, "--quote", "AAA=87", "--date", "2026-03-03", "--commit")
+    assert state(ws)["clocks"]["AAA|starter"]["dates"] == ["2026-03-02", "2026-03-03"]
+    assert "the quotes carry no session date, so clocks counted the run date" in out
+    assert "2026-03-03" not in state(ws)["sessions"]
+    other = dated(ws, "s3.json", BASE, "2026-03-03")
+    assert T.quotes_session([s1, other]) is None and T.quotes_session([s1, s1]) == "2026-03-02"
+    assert T.quotes_session([write_quotes(ws, "plain.json", BASE)]) is None
+
+
+def test_a_session_before_the_clock_reset_does_not_count(ws, run):
+    (ws / "levels.yaml").write_text((ws / "levels.yaml").read_text().replace("2026-01-01", "2026-03-03"))
+    run("render", "--quotes", dated(ws, "s.json", {**BASE, "AAA": 88.0}, "2026-03-02"), "--date", "2026-03-04", "--commit")
+    assert state(ws)["clocks"]["AAA|starter"] == {"count": 0, "count_since": "2026-03-03", "dates": []}
+
+
+def test_a_state_file_from_before_sessions_is_re_dated_from_the_saved_tracker_output(ws, run):
+    key = "AAA|starter"
+    (ws / "state" / "tracker").mkdir(parents=True)
+    # a morning run on 03-03 read the 03-02 session, and its saved tracker output says so
+    (ws / "state/tracker/tracker-2026-03-03.json").write_text(json.dumps({"date": "2026-03-03", "session": "2026-03-02"}))
+    legacy = {"last_commit": "2026-03-03", "fx": {}, "runs": {"2026-03-03": {}},
+              "clocks": {key: {"count": 1, "count_since": "2026-01-01", "dates": ["2026-03-03"]},
+                         "BBB|starter": {"count": 1, "count_since": None, "dates": ["2026-02-27"]}}}
+    (ws / "state/mos-state.json").write_text(json.dumps(legacy))
+    _, out = run("clock")
+    assert "AAA|starter: trip 1/3 since 2026-01-01 · counted ['2026-03-02']" in out
+    assert "BBB|starter: trip 1/3 since None · counted ['2026-02-27']" in out   # no saved session: unchanged
+    trip = {**BASE, "AAA": 88.0}
+    run("render", "--quotes", dated(ws, "a.json", trip, "2026-03-03"), "--date", "2026-03-04", "--commit")
+    assert state(ws)["clocks"][key] == {"count": 2, "count_since": "2026-01-01", "dates": ["2026-03-02", "2026-03-03"]}
+    run("render", "--quotes", dated(ws, "b.json", trip, "2026-03-03"), "--date", "2026-03-05", "--commit")
+    assert state(ws)["clocks"][key]["count"] == 2
+    assert state(ws)["sessions"] == {"2026-03-03": "2026-03-02", "2026-03-04": "2026-03-03", "2026-03-05": "2026-03-03"}
+
+
 # ---------------------------------------------------------------- unified sleeve model, sizing
 def test_every_sleeve_gets_the_same_tables(ws, run):
     q = write_quotes(ws, "q.json", BASE)

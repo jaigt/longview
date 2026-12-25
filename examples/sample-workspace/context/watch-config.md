@@ -12,8 +12,8 @@ both at once and leaves any line it does not own (see `--help`) as written.
   A close is a prompt to look, not a fill price.
 - **Tripped** means spot at or below a tier's level, or an alerts-log line for that tier since the last
   brief. A tripped name's row in the brief gets its on-trip checklist worked with live data.
-- **Each tripped tier carries a decision clock (`trip N/3`).** The tracker counts the briefs in which a
-  tier was tripped. Ages 1 and 2 are the person's window to act: buy the tranche, or say no. At 3 the
+- **Each tripped tier carries a decision clock (`trip N/3`).** The tracker counts the market sessions
+  on which a tier closed tripped, so a holiday or a second run on one day adds nothing. Ages 1 and 2 are the person's window to act: buy the tranche, or say no. At 3 the
   brief resolves it without asking: since a buy is a trade and stays confirm-first, it logs the **pass**
   in the journal, naming the price or condition that reopens it, and resets the clock.
 - **Resets** come from a logged decision in either direction, or a re-tier. They are not retroactive: a

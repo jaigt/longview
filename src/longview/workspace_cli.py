@@ -90,7 +90,8 @@ def run_validate(args) -> int:
 
 
 def _last_runs(state_dir: Path) -> dict:
-    """{job: last committed line} from the runs log; a line without `job` is a daily run."""
+    """{job: last committed line} from the runs log; a line without `job` is a daily run, and a daily
+    run that found no new session after the last one that did run is kept apart as "daily-idle"."""
     last: dict = {}
     p = state_dir / "runs.jsonl"
     if not p.is_file():
@@ -101,7 +102,12 @@ def _last_runs(state_dir: Path) -> dict:
         except ValueError:
             continue
         if isinstance(line, dict) and line.get("mode", "commit") == "commit":
-            last[line.get("job", "daily")] = line
+            job = line.get("job", "daily")
+            if job == "daily" and line.get("status") == "no-session":
+                job = "daily-idle"
+            elif job == "daily":
+                last.pop("daily-idle", None)
+            last[job] = line
     return last
 
 
@@ -127,6 +133,9 @@ def run_status(args) -> int:
         parts.append(f"daily {d.get('date')} ok" + (f" → {d['output']}" if d.get("output") else ""))
     else:
         parts.append(f"daily {d.get('date')} FAILED at {', '.join(_failed(d)) or 'unknown stage'}")
+    idle = runs.pop("daily-idle", None)
+    if idle:
+        parts.append(f"{idle.get('date')}: {idle.get('note')}")
     for job, line in runs.items():   # watch and scheduled-* jobs: shown only when their last run failed
         if job != "daily" and line.get("exit") != 0:
             log = f" (log {line['log']})" if line.get("log") else ""

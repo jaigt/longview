@@ -18,8 +18,10 @@ number) and `conventions.md` (brief layout, budgets, silence rules, the number c
 longview daily
 ```
 
-It prints one line per stage and the brief's path. On exit 1 the failed stage is named. Re-run once
-if the cause looks transient (a network error). If it still fails:
+It prints one line per stage and the brief's path. If it prints only that there is no new session
+(a market holiday, or the closes are not in yet), there is no brief today: say so in one line and stop.
+On exit 1 the failed stage is named. Re-run once if the cause looks transient (a network error). If it
+still fails:
 
 - quotes, tracker, snapshot or brief failed: there is no brief. Write nothing, report the stage and
   its message, and stop.
@@ -76,8 +78,9 @@ These keep the brief short and true:
 Make without asking what `AGENTS.md` lists as carve-outs: close a falsified or uncontested review,
 delete a number restated outside its home, work a queue item that reaches age 3, log the pass and
 reset the clock for a tier at `trip 3/3`, reconcile holdings to a broker file. Age each open
-research-queue item by one, once per brief date. Each change gets one line after the record block
-(Housekeeping: what changed, under which rule), plus the Research queue line.
+research-queue item by one, once per session (a re-run of the same brief does not age it again). Each
+change gets one line after the record block (Housekeeping: what changed, under which rule), plus the
+Research queue line.
 
 Anything structural (a position, a level, a fair value, a new journal entry, a roster change) you
 propose as a call with drafted wording. You do not make it.

@@ -332,6 +332,106 @@ def test_generated_block_does_not_count_against_the_read_budget(daily_ws, lv):
     assert validate_brief(lv, ws, D2)[0] == 0
 
 
+# ---------------------------------------------------------------- sessions, not run dates
+D3, D4 = "2026-03-04", "2026-03-05"   # Wednesday (no session: a market holiday) and Thursday
+
+
+def bars_with(day: str):
+    """The bars through D2, plus a session on `day` at each symbol's D2 close."""
+    return {s: v + [(day, v[-1][1], True)] for s, v in bars_until(D2).items()}
+
+
+def test_a_new_date_with_no_new_session_does_nothing_and_exits_0(daily_ws, lv):
+    ws, box = daily_ws
+    assert daily(lv, ws, D2)[0] == 0
+    before, files = state(ws), tree(ws)
+    code, out = daily(lv, ws, D3)                    # the provider still ends at D2
+    assert code == 0, out
+    assert out.strip() == (f"longview daily {D3}: no new session since {D2} (market closed or data not in yet): "
+                           "nothing to do")
+    assert state(ws) == before and state(ws)["clocks"]["AAA|starter"]["count"] == 1
+    assert not (ws / "briefs" / f"brief-{D3}.md").exists()
+    changed = {k for k in set(files) | set(tree(ws)) if files.get(k) != tree(ws).get(k)}
+    assert changed - {"state/evidence.jsonl"} == {"state/runs.jsonl"}     # the evidence log dedupes the re-fetch
+    line = runs(ws)[-1]
+    assert line["date"] == D3 and line["exit"] == 0 and line["status"] == "no-session" and line["output"] is None
+    assert line["session"] == D2 and line["stages"]["quotes"] == "ok"
+    assert line["stages"]["tracker"].startswith(f"not run: no new session since {D2}")
+    code, out = lv("status", "--workspace", str(ws), "--date", D3)
+    assert f"daily {D2} ok → briefs/brief-{D2}.md · {D3}: no new session since {D2}" in out
+    # the same holiday, previewed: the dry run says the same and writes no brief
+    code, out = daily(lv, ws, D3, "--no-commit")
+    assert code == 0 and out.strip().startswith(f"longview daily {D3} (dry run): no new session since {D2}")
+    assert not (ws / "state" / "dry-run" / D3 / f"brief-{D3}.md").exists()
+    assert runs(ws, dry=True)[-1]["status"] == "no-session"
+    # the next session counts once, whatever happened in between
+    box["p"] = FakeProvider(bars=bars_with(D4))
+    code, out = daily(lv, ws, D4)
+    assert code == 0 and (ws / "briefs" / f"brief-{D4}.md").is_file(), out
+    assert state(ws)["clocks"]["AAA|starter"]["count"] == 2
+    assert state(ws)["clocks"]["AAA|starter"]["dates"] == [D2, D4]
+    assert "no new session" not in lv("status", "--workspace", str(ws), "--date", D4)[1]
+
+
+def test_a_rerun_of_the_same_date_and_session_still_refreshes_the_brief(daily_ws, lv):
+    ws, box = daily_ws
+    assert daily(lv, ws, D2)[0] == 0
+    assert daily(lv, ws, D3)[0] == 0                 # holiday: nothing
+    fill_read(ws, D2, "## Your calls today\n\n**No calls today.**\n\n## What moved\n\nAAA closed at $94.00.\n")
+    code, out = daily(lv, ws, D2)                    # D2 is the newest committed date: a refresh, not a rewind
+    assert code == 0 and "already committed: clocks not advanced again" in out
+    assert "AAA closed at $94.00." in (ws / "briefs" / f"brief-{D2}.md").read_text()
+    assert state(ws)["clocks"]["AAA|starter"]["count"] == 1
+
+
+def test_a_back_fill_commits_its_own_session_and_a_back_filled_holiday_does_nothing(daily_ws, lv):
+    ws, box = daily_ws
+    box["p"] = FakeProvider(bars=bars_until(D1))
+    assert daily(lv, ws, D1)[0] == 0
+    box["p"] = FakeProvider(bars=bars_with(D4))      # today is D4; D2 was missed, D3 had no session
+    code, out = daily(lv, ws, D2)
+    assert code == 0 and f"closes for the {D2} session" in out, out
+    assert state(ws)["sessions"] == {D1: D1, D2: D2}
+    code, out = daily(lv, ws, D3)
+    assert code == 0 and f"no new session since {D2}" in out
+    code, out = daily(lv, ws, D4)
+    assert code == 0 and f"closes for the {D4} session" in out
+    assert state(ws)["clocks"]["AAA|starter"]["dates"] == [D2, D4]
+
+
+def test_a_scheduled_brief_on_a_day_with_no_new_session_skips_the_agent_without_a_notice(daily_ws, lv):
+    from longview import schedule as S
+    ws, box = daily_ws
+    assert daily(lv, ws, D2)[0] == 0
+    calls, notices = [], []
+
+    def step(cmd, timeout):
+        name = "agent" if cmd[1] == "-p" else cmd[3]
+        calls.append(name)
+        return main(cmd[3:] + ["--date", D3]) if name == "daily" else 0
+
+    code = S.Runner(ws, "brief", agent="/bin/claude", today=dt.date.fromisoformat(D3), runner=step,
+                    notifier=lambda t, m: notices.append(t)).run()
+    assert code == 0 and calls == ["daily"] and not notices
+    line = runs(ws)[-1]
+    assert line["job"] == "scheduled-brief" and line["exit"] == 0
+    assert line["stages"]["daily"] == "ok" and line["stages"]["agent"].startswith(f"not run: no new session since {D2}")
+
+
+def test_a_quotes_file_without_a_session_date_counts_the_run_date(daily_ws, lv, tmp_path):
+    ws, box = daily_ws
+    box["p"] = FakeProvider(errors={s: "network is off" for s in CLOSES})
+    q = tmp_path / "q.json"
+    q.write_text(json.dumps({"quotes": {"AAA": 94.0, "BBB": 43.0, "CCC": 231.0, "IDX": 201.0}}))
+    for day in (D2, D3):
+        code, out = daily(lv, ws, day, "--offline-quotes", str(q))
+        assert code == 0 and "no new session" not in out, out
+    st = state(ws)
+    assert st["clocks"]["AAA|starter"] == {"count": 2, "count_since": None, "dates": [D2, D3]}
+    assert st["sessions"] == {}
+    assert runs(ws)[-1]["session"] == D3            # shown as the marks' date, as before
+
+
 # ---------------------------------------------------------------- offline quotes
 def test_offline_quotes_file_skips_the_fetch_and_is_recorded(daily_ws, lv, tmp_path):
     ws, box = daily_ws
