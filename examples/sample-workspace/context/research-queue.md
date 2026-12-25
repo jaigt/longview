@@ -9,7 +9,9 @@ decisions already made live in the journal, not here.
 - The person kills items at ages 0 to 2. An item that reaches age 3 is **worked in that brief**, scoped
   to what the live decision needs, and written up as a research note. It is never escalated as a
   question and there is no exemption for large work: scope it down and deliver.
-- An item whose window names a specific brief date is worked in that brief regardless of age.
+- An item whose window names a specific brief date is worked in that brief regardless of age; that
+  date takes the place of age 3. It is set when the item is opened, to space out items opened
+  together, and never moved.
 - Only real undone analysis goes here. Closed items move to Closed with a one-line resolution and a link.
 
 ## Open

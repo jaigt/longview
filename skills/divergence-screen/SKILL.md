@@ -1,6 +1,6 @@
 ---
 name: divergence-screen
-description: The weekly price-versus-earnings-line (Lynch divergence) screen over a longview workspace's watchlist and bench - finds names whose price fell while trailing earnings held or rose, and the reverse, then applies the two-part test (a real gap, and durable earnings power). Use it when the person asks "what's cheap against its earnings?", "any dislocations?", "run the divergence screen" or "the Lynch screen", or when the scheduled weekly divergence run fires. Writes a dated screen note that leads with what changed since last week and proposes bench changes for confirmation.
+description: The weekly price-versus-earnings-line (Lynch divergence) screen over a longview workspace's watchlist and bench - finds names whose price fell while trailing earnings held or rose, and the reverse, then applies the two-part test (a real gap, and durable earnings power). Use it when the person asks "what's cheap against its earnings?", "any dislocations?", "run the divergence screen" or "the Lynch screen", or when the scheduled weekly divergence run fires. Writes a dated screen note that leads with what changed since last week, drops bench names whose earnings power is breaking, and proposes promotions for confirmation.
 ---
 
 # Divergence screen
@@ -28,8 +28,12 @@ The table pairs each end of the span with the trailing EPS known at that close, 
 uses later earnings. The classes and thresholds are printed under the table; the CLI is their home, do
 not restate or adjust them. Names listed as not computable keep their stated reason in your note.
 
-If it stops with `SEC EDGAR needs a contact`, the screen cannot run: write a short note saying so,
-point the person to the `setup` skill, and stop. Do not rebuild the table from web prices and memory.
+If it stops with `SEC EDGAR needs a contact`, the screen cannot run without one. With the person here,
+ask for a name and email (the SEC asks every program that downloads its filings for one; longview sends
+it only to sec.gov), write it as `sec_contact: "Name email"` under `data:` in `longview.yaml`, and run it
+again. If there is no `longview.yaml`, or it stops with `no symbols` (nothing on the watchlist or bench),
+offer to run the `setup` skill now. An unattended run has no one to ask: write a one-line note naming
+the gap and stop. Do not rebuild the table from web prices and memory.
 
 ## 2. Find what changed
 
@@ -45,8 +49,8 @@ For every `gap` and `mild-gap` name:
 - Run `longview valuation history SYM`: today's multiple as a percentile of the name's own history is a
   better "is this actually cheap" read than one year-ago point. Cite the evidence id.
 - Check its anchor: the fair value in `context/levels.yaml`, or the bench's gets-interesting level. **A
-  dislocation call on a name with no fair value is an opinion, not a finding**: say so and propose the
-  anchor work as a research-queue item.
+  dislocation call on a name with no fair value is an opinion, not a finding**: say so and open a
+  research-queue item for the anchor work.
 - Classify: **dislocation** (both parts pass), **conditional** (the gap is real, durability is in
   question: name the question and the date or print that answers it), or **value-trap watch**.
 
@@ -73,11 +77,13 @@ Write `research/YYYY-MM-DD-divergence-screen.md` (`type: screen`, `tickers: []`,
 
 Do not edit theses, levels or the watchlist from this screen; a screen run is not a structural event.
 
-## 5. Proposals (confirm-first)
+## 5. Bench changes and proposals
 
-Propose, do not make: a bench name that passes both parts near its gets-interesting level (start the
-decision-grade anchor work toward promotion); a bench name whose earnings line is breaking (review for
-drop); an un-anchored dislocation (a research-queue item for the anchor). Adding a queue item is a small
-update; roster changes and promotions wait for the person.
+Make these yourself: drop a bench name whose earnings line is breaking and whose durability fails part
+2, under the bench carve-out in `AGENTS.md` (a one-line reason and the one-pager link); open a
+research-queue item for the anchor of an un-anchored dislocation, and for the decision-grade anchor work
+on a bench name that passes both parts near its gets-interesting level. Promotion to the watchlist, and
+any trip level or fair value, wait for the person: propose them.
 
-Run `longview validate`. Reply with the delta, the dislocations (or "none"), and the proposals.
+Run `longview validate`. Reply with the delta, the dislocations (or "none"), the bench changes and queue
+items, and the proposals.

@@ -11,7 +11,8 @@ inform; the person decides. Never frame the result as advice or a buy or sell in
 
 ## 1. Load what the question needs
 
-From the workspace root (where `longview.yaml` is), read only:
+If the folder has no `longview.yaml`, offer to run the `setup` skill now and come back to the question
+after it. From the workspace root (where `longview.yaml` is), read only:
 
 - the name's entry in `context/watchlist.md` and its row in `context/levels.yaml`, if any;
 - `context/valuation-framework.md` (buckets, required margin of safety, cost of waiting, DCF caution);
@@ -35,12 +36,14 @@ Use `longview valuation pe-at SYM --date YYYY-MM-DD` for any "the market used to
 price divided by today's EPS is wrong. See `conventions.md` → Citing evidence for how to cite ids.
 
 **If a command fails, say so and degrade; do not fill the gap from memory.**
-- `SEC EDGAR needs a contact` (exit 2): the EDGAR, valuation and screen commands cannot run. Tell the
-  person it takes one line under `data:` in `longview.yaml`: `sec_contact: "Name email@example.com"`,
-  with their own name and email. Meanwhile read the latest 10-K and 10-Q on sec.gov and cite each number by
-  link, labeled "from the filing, not in the evidence log". The P/E history, its percentile and the
-  divergence class are then **unverified**: write that, and don't estimate them. A filings check done by
-  hand is not a verified negative; say "checked by hand".
+- `SEC EDGAR needs a contact` (exit 2): the EDGAR, valuation and screen commands cannot run. With the
+  person here, ask for a name and email (the SEC asks every program that downloads its filings for one;
+  longview sends it only to sec.gov), write it as `sec_contact: "Name email"` under `data:` in
+  `longview.yaml`, and re-run. In an unattended run there is no one to ask: say in one line that the
+  contact is missing and carry on. Without it, read the latest 10-K and 10-Q on sec.gov and cite each
+  number by link, labeled "from the filing, not in the evidence log". The P/E history, its percentile
+  and the divergence class are then **unverified**: write that, and don't estimate them. A filings check
+  done by hand is not a verified negative; say "checked by hand".
 - Foreign filer, not in SEC's map, or EPS n/m: use home-market filings or free cash flow per share, and
   label the confidence.
 - A name the tracker does not follow still has a CLI price: `longview quotes fetch SYM` prints its last
@@ -103,10 +106,10 @@ a guidance change) that the watchlist's "What would make me wrong" can carry.
    and the moat; **Bucket**; Valuation (with the margin of safety); **Earnings line**; **Disconfirming
    case**; What would change the view; Sources. List unverified numbers under Sources.
 4. Link it from the name's watchlist entry (its valuation-anchor line; a link is a small update). If the
-   name is on neither the watchlist nor the bench, propose one: the bench, with a gets-interesting level,
-   when it is vetted but waiting on price; the watchlist when it is near a level worth arming. Do not add
-   it yourself.
+   name is on neither the watchlist nor the bench: when it is vetted but waiting on price, add it to the
+   bench with a gets-interesting level under the bench carve-out in `AGENTS.md`, linking this note as its
+   one-pager; when it is near a level worth arming, propose the watchlist and do not add it yourself.
 5. Run `longview validate` and fix what it reports.
 
 Reply with the conclusion first, the margin of safety against the required one, the one fact that would
-most change the view, any proposal awaiting confirmation, and the note's path.
+most change the view, any bench add, any proposal awaiting confirmation, and the note's path.

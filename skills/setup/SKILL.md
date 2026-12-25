@@ -27,7 +27,7 @@ If the current folder has no `longview.yaml`: when the folder is empty, run `lon
 so; when it holds other files, ask before creating a workspace among them. Read `longview.yaml`,
 `holdings.yaml` and `context/levels.yaml` to see what is already filled, and skip the steps that are.
 Then say in two sentences what will happen: a few questions about accounts and names to watch, then a
-test run.
+test run and the first brief.
 
 ## 1. Accounts, owners and sleeves
 
@@ -122,8 +122,14 @@ go in with `--pending --reason "..."`. A symbol with no price and no filings is 
 Write each armed name's `context/watchlist.md` entry (View, What would make me wrong, Monitor) from the
 same output and tell them the entries are drafts to edit.
 
-If EDGAR is unavailable, leave every name `pending` and say to come back once the contact is set. Do not
-propose a fair value from memory.
+If EDGAR is unavailable, leave every name `pending`; each gets a queue item below. Do not propose a fair
+value from memory.
+
+Then put the follow-up work where the workspace will do it: open an item in `context/research-queue.md`
+for each held name left pending without levels and each number you said you trust least, a `single-name`
+workup with why it matters in a few words, and one changelog line. Opening a queue item is a small
+update, not a structural change. Give the first item the usual window and name a brief date for each of
+the rest, one brief apart after the first comes due, so the do-or-kill rule works them one per brief.
 
 ## 7. Check and show
 
@@ -157,5 +163,7 @@ harness. Do not invent steps for a harness.
 
 ## 9. Finish
 
-End with a short list: what was set up, what is pending and why, and what to do next (the morning brief,
-then `single-name` on the pending holdings).
+Unless they said they are done for now, write the first brief: follow the `morning-brief` skill from
+`longview daily` (step 7 was the dry run). Then end with a short list: what was set up, what is pending
+and why, and the queue items with the brief each comes due in. Offer in one sentence to run
+`single-name` now on the one that matters most, and say the queue will get to the rest.

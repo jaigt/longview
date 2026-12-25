@@ -103,11 +103,11 @@ alerts not yet in a brief. `longview schedule install` sets both up to run on th
 
 ## Confirm-first, and the bookkeeping carve-outs
 
-**Propose, do not make, any structural change:** adding or removing a position or watchlist name,
-arming, removing or changing a trip level or fair value, changing a bucket, a roster change on the
-bench, and the wording of any new decision-journal entry (the call and its rationale are the person's;
+**Propose, do not make, any structural change:** adding or removing a position or watchlist name
+(promoting a bench name included), arming, removing or changing a trip level or fair value, changing a
+bucket, and the wording of any new decision-journal entry (the call and its rationale are the person's;
 you draft). Small updates you just make: fixing a stale link, updating a research note's content from new
-data, stamping a changelog line for a confirmed edit.
+data, opening a research-queue item, stamping a changelog line for a confirmed edit.
 
 Confirm-first keeps judgments with the person. It is not a licence to re-ask a question the record has
 already answered. These follow from a decision already made, so make them and move on:
@@ -124,18 +124,34 @@ already answered. These follow from a decision already made, so make them and mo
      reach as **unanswered**, with where to get it.
 2. **Delete a number restated outside its canonical home** and link to the home instead. Changing the
    canonical number stays confirm-first.
-3. **Do-or-kill means do.** A research-queue item that reaches 3 briefs open is worked in that brief,
-   scoped to what the live decision needs. It is never escalated as a question. The person kills items
-   at ages 0 to 2; the brief keeps that window visible.
+3. **Do-or-kill means do.** A research-queue item that reaches 3 briefs open is worked in that brief
+   (or in the brief its kill window names, if it names one), scoped to what the live decision needs. It
+   is never escalated as a question. The person kills items at ages 0 to 2; the brief keeps that window
+   visible.
 4. **A tier at `trip 3/3` is resolved, not asked.** A buy is a trade and stays confirm-first, so log the
    pass in the journal naming the price or condition that reopens it, then record it with
    `longview tracker reset-clock SYM TIER` for the clock, or `longview tracker set SYM --resolve TIER --by ENTRY
-   --reopen-below PRICE` for the suspension. See `context/watch-config.md`.
+   --reopen-below PRICE` for the suspension. See `context/watch-config.md`. The entry's first line says
+   the brief logged it automatically because the tier went three sessions undecided, so the person can
+   tell it from a decision of their own and overturn it. If such an entry for the tier is still open,
+   reset the clock and add a dated line to it instead of writing another. An unattended run resets the
+   clock only: a reopen price is a number, so it proposes one as a call.
 5. **Reconcile to the broker record.** When a broker positions file shows a position appeared or
    disappeared, that is a fact, not a decision: update `holdings.yaml` and flag the drift.
+6. **Keep the bench.** The bench moves no money and arms no trip level, so add and drop roster names in
+   `context/bench.md` yourself: at most three changes a week, each with a one-line reason and a link to
+   the name's one-pager in the changelog. The next brief reports them in one Housekeeping line.
+   Promoting a bench name to the watchlist, any trip level or fair value, and any journal entry stay
+   confirm-first.
 
 **Say what you fixed.** Every carve-out change gets one line (25 words or fewer) in the brief's
 Housekeeping section: what changed, under which rule. Nothing changes silently.
+
+**A scheduled run does less.** Nobody is watching it and it reads the web, so its permissions let it
+write briefs, research notes, journal entries, `context/research-queue.md` and
+`context/known-data-gaps.md`, and reset a trip clock, and nothing else. Any other edit a carve-out calls
+for (a number deleted from the watchlist, a holdings reconcile, a bench change, a reopen price) it
+reports in one Housekeeping line, and the next session with the person makes it.
 
 ## Standing rules
 

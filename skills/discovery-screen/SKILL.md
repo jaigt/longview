@@ -1,6 +1,6 @@
 ---
 name: discovery-screen
-description: The weekly outward-looking idea screen for a longview workspace - quality first and price-blind. Use it when the person asks for new ideas, "anything worth adding to the bench?", "find me great businesses", "run the weekly discovery screen", or when a scheduled weekly discovery run fires. Works the bench's candidate queue, then one rotating source lane, writes a one-pager for at most three candidates with the level at which each "gets interesting", logs what was discarded and why, and proposes bench changes for confirmation. Never a buy call.
+description: The weekly outward-looking idea screen for a longview workspace - quality first and price-blind. Use it when the person asks for new ideas, "anything worth adding to the bench?", "find me great businesses", "run the weekly discovery screen", or when a scheduled weekly discovery run fires. Works the bench's candidate queue, then one rotating source lane, writes a one-pager for at most three candidates with the level at which each "gets interesting", adds them to the bench, and logs what was discarded and why. Never a buy call.
 ---
 
 # Discovery screen
@@ -10,6 +10,9 @@ is a later question. Screening on what is moving, on volume or on momentum selec
 mispriced quality, so do not do it. Zero candidates is a valid result: never manufacture one.
 
 ## 1. Read first
+
+If the folder has no `longview.yaml`, offer to run the `setup` skill now; an unattended run says so in
+one line and stops.
 
 - `context/bench.md`: the roster, the candidate queue (your first stop) and the factor exposure section.
 - `context/watchlist.md` and `holdings.yaml`: what is already owned or watched, so a candidate's overlap
@@ -60,20 +63,24 @@ capital allocation and a runway.
 
 Then write the screen log `research/YYYY-MM-DD-discovery-screen.md` (`type: screen`, `tickers: []`):
 which lane ran and the universe covered; every name looked at and discarded with a one-line reason, so
-later runs don't re-tread it; the candidates, linked; and the proposals below.
+later runs don't re-tread it; the candidates, linked; and the bench changes below.
 
-If a source fails (no SEC contact, a fetch error), say so in the log, keep the quality test on what you
-could verify, and label unverified numbers; do not fill them from memory.
+If there is no SEC contact and the person is here, ask for a name and email (the SEC asks every program
+that downloads its filings for one; longview sends it only to sec.gov), write it as
+`sec_contact: "Name email"` under `data:` in `longview.yaml`, and carry on. An unattended run has no one
+to ask. If a source still fails (no contact, a fetch error), say so in the log, keep the quality test on
+what you could verify, and label unverified numbers; do not fill them from memory.
 
-## 4. Proposals (confirm-first)
+## 4. Bench changes
 
-- **Bench roster adds are proposed, not made.** Present each candidate with its one-pager link, bucket,
-  rough fair, gets-interesting level and factor overlap, and ask the person to confirm before editing the
-  roster in `context/bench.md`.
+- **Add each candidate to the roster** in `context/bench.md` under the bench carve-out in `AGENTS.md`:
+  bucket, gets-interesting level, a one-line reason and the one-pager link. The carve-out allows three
+  bench changes a week; past that, leave the rest in the candidate queue for next week.
 - Small updates you just make, each with one changelog line in `bench.md`: adding a surfaced name to the
   candidate queue with its one-pager link; removing a queue name that failed the quality test, with a
   pointer to the screen log.
-- Never arm a trip level, add a watchlist name or log a decision from this screen.
+- Promoting a bench name to the watchlist is confirm-first: propose it. Never arm a trip level, set a
+  fair value or log a decision from this screen.
 
-Run `longview validate`. Reply with the lane, the candidates (or "none this week" and why), and the
-proposals awaiting confirmation.
+Run `longview validate`. Reply with the lane, the candidates (or "none this week" and why), and the bench
+changes made.

@@ -25,8 +25,11 @@ longview valuation pe-at SYM --date DECIDED                       # close, TTM E
 ```
 
 Tracker numbers have no evidence ids; cite the saved output (see `conventions.md` → Citing evidence). If
-a command fails (no quotes, no SEC contact), write what is missing as "not available at decision" rather
-than estimating it.
+`valuation` stops with `SEC EDGAR needs a contact` and the person is here, ask for a name and email (the
+SEC asks every program that downloads its filings for one; longview sends it only to sec.gov), write it
+as `sec_contact: "Name email"` under `data:` in `longview.yaml`, and re-run. Unattended, or for any
+other failure (no quotes), write what is missing as "not available at decision" rather than estimating
+it.
 
 **3. Draft from `journal/_template.md`** as `journal/YYYY-MM-DD-SYM-action.md`, replacing every `{{...}}`:
 

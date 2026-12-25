@@ -3,7 +3,8 @@
 Canonical for the quality bench: businesses that have cleared the quality bar but are not on the
 watchlist, each with the price at which it "gets interesting", plus a queue of candidates awaiting a
 first look. The daily job is discovery of prices on already-vetted quality; discovery of new names is
-the weekly screen's job. Roster changes are confirm-first.
+the weekly screen's job. The agent adds and drops roster names under the bench carve-out in
+`AGENTS.md`; promotion to the watchlist is confirm-first.
 
 ## Roster
 
