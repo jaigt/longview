@@ -141,7 +141,10 @@ def agent_settings(cfg: Optional[Config] = None, web: bool = True) -> dict:
 
 
 def agent_command(claude: str, web: bool = True, cfg: Optional[Config] = None) -> List[str]:
-    return [claude, "-p", AGENT_PROMPT, "--permission-mode", "dontAsk",
+    # Said outright: a run that assumes it has no web skips the "why" behind a move without trying.
+    reach = (" Web search and sec.gov pages are allowed in this run: use them for why a name moved."
+             if web else " Web search is off in this run: where a move has no filing behind it, say so in one line.")
+    return [claude, "-p", AGENT_PROMPT + reach, "--permission-mode", "dontAsk",
             "--settings", json.dumps(agent_settings(cfg, web), separators=(",", ":")),
             "--output-format", "text", "--max-turns", "80", "--no-session-persistence"]
 

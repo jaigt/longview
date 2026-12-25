@@ -445,3 +445,8 @@ def test_load_refuses_a_systemd_folder_systemctl_will_not_search(ws, tmp_path, t
     assert _install(ws, tmp_path, "systemd") == 2
     assert "--load with --dest" in capsys.readouterr().err
     assert calls == [] and not (tmp_path / "units").exists()
+
+
+def test_the_agent_prompt_says_whether_web_is_on():
+    assert "Web search and sec.gov pages are allowed" in S.agent_command("claude", web=True)[2]
+    assert "Web search is off" in S.agent_command("claude", web=False)[2]

@@ -175,6 +175,8 @@ run. It never edits your crontab: for cron, paste the lines from the file it wri
   filled in.
 - **Missed runs.** launchd and systemd (`Persistent=true`) run a job missed during sleep once on wake;
   cron does not.
+- **Holidays.** On a day with no new market session the morning job writes no brief and no trip clock
+  advances: clocks count sessions, not runs.
 
 ### The morning brief, unattended (Claude Code)
 
