@@ -17,9 +17,10 @@ The lock is one per workspace (<state_dir>/schedule.lock, an flock): daily, brie
 the same quotes and state files, so no two run at once. A job that cannot take the lock within
 LOCK_WAIT seconds fails and says so.
 
-The agent run never bypasses permission checks. It runs in `dontAsk` mode with the allow and deny
-rules in AGENT_SETTINGS: the longview commands the morning brief uses, edits only inside the
-workspace's notes folders, and no web access unless --web was given at install.
+The agent run never bypasses permission checks. It runs in `dontAsk` mode with the rules from
+agent_settings(): the longview commands the morning brief uses, edits only inside the workspace's notes
+folders, never to the files that hold the numbers (levels, prose, holdings, bench), and WebSearch plus
+WebFetch of sec.gov pages unless --no-web was given.
 """
 from __future__ import annotations
 
@@ -36,7 +37,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape
 
-from .config import ConfigError, find_workspace, load_config
+from .config import Config, ConfigError, find_workspace, load_config, load_notes_config
 
 JOBS = ("daily", "brief", "watch")
 LOCK_WAIT = 900                      # seconds a job waits for another run in the same workspace
@@ -48,33 +49,80 @@ AGENT_PROMPT = ("/longview:morning-brief This is an unattended scheduled run. `l
                 "and never invent a value.")
 
 # The narrowest rules the morning brief needs. `dontAsk` denies anything not allowed here (or by the
-# person's own settings); deny rules win over any allow.
-AGENT_ALLOW = [
+# person's own settings); deny rules win over any allow, so the denials below also hold against a broad
+# allow rule in the person's own settings.
+AGENT_ALLOW_BASH = [
     "Bash(longview daily *)", "Bash(longview validate *)", "Bash(longview status *)",
     "Bash(longview journal due *)", "Bash(longview tracker check *)", "Bash(longview tracker symbols *)",
-    "Bash(longview tracker render *)", "Bash(longview edgar *)", "Bash(longview valuation *)",
-    "Bash(longview screen *)", "Bash(longview quotes fetch *)", "Bash(longview snapshot diff *)",
-    "Edit(./briefs/**)", "Edit(./research/**)", "Edit(./context/**)", "Edit(./journal/**)",
-    "Edit(./holdings.yaml)",
+    "Bash(longview tracker render *)", "Bash(longview tracker reset-clock *)", "Bash(longview edgar *)",
+    "Bash(longview valuation *)", "Bash(longview screen *)", "Bash(longview quotes fetch *)",
+    "Bash(longview snapshot diff *)",
 ]
-AGENT_DENY = [
+AGENT_DENY_BASH = [
     "Bash(longview * --accept-alerts-log*)", "Bash(longview tracker clock *)", "Bash(longview init *)",
     "Bash(longview tracker render * --commit*)", "Bash(longview schedule *)",
-    "Edit(./longview.yaml)", "Edit(./alerts-log.md)", "Edit(./state/**)", "Edit(./AGENTS.md)",
-    "Edit(./conventions.md)",
+    "Bash(longview tracker set *)", "Bash(longview tracker * set *)",
 ]
 WEB_TOOLS = ["WebSearch", "WebFetch"]
+# Fetching any page would let a planted page send workspace data out in a URL; dontAsk denies the rest.
+WEB_ALLOW = ["WebSearch", "WebFetch(domain:sec.gov)", "WebFetch(domain:www.sec.gov)"]
+# Used by `schedule permissions` outside a workspace: the paths `longview init` writes.
+DEFAULT_PATHS = {"briefs": "briefs", "research": "research", "journal": "journal", "state": "state",
+                 "alerts_log": "alerts-log.md", "levels": "context/levels.yaml",
+                 "prose": "context/watch-config.md", "holdings": "holdings.yaml", "bench": "context/bench.md"}
 
 
-def agent_settings(web: bool = False) -> dict:
-    allow = AGENT_ALLOW + (WEB_TOOLS if web else [])
-    deny = AGENT_DENY + ([] if web else WEB_TOOLS)
+def _edit_rule(root: Path, path: Path, tree: bool = False) -> List[str]:
+    """Edit rules for a workspace file (or a folder with tree=True). Claude Code applies an Edit rule to
+    every tool that writes files; `./x` is relative to the run's working directory (the workspace) and
+    `//x` is an absolute path. A symlinked file also gets a rule for its target."""
+    out = []
+    for p in dict.fromkeys([Path(os.path.normpath(root / path)), (root / path).resolve()]):
+        try:
+            spec = "./" + p.relative_to(root).as_posix()
+        except ValueError:
+            spec = "/" + p.as_posix()
+        out.append(f"Edit({spec.rstrip('/') + '/**' if tree else spec})")
+    return out
+
+
+def record_paths(cfg: Optional[Config]) -> Dict[str, Optional[Path]]:
+    """The workspace paths the agent rules name, from longview.yaml; the init defaults without a workspace."""
+    if cfg is None:
+        return {k: Path(v) for k, v in DEFAULT_PATHS.items()}
+    import yaml
+    notes = load_notes_config(cfg)
+    raw = (yaml.safe_load((cfg.root / "longview.yaml").read_text()) or {}).get("paths") or {}
+    return {"briefs": notes.briefs_dir, "research": notes.research_dir, "journal": notes.journal_dir,
+            "state": cfg.state_dir, "alerts_log": cfg.alerts_log, "levels": cfg.levels_path,
+            "prose": cfg.prose_path, "holdings": cfg.holdings_path,
+            "bench": cfg.root / str(raw.get("bench") or DEFAULT_PATHS["bench"])}
+
+
+def agent_settings(cfg: Optional[Config] = None, web: bool = True) -> dict:
+    root = cfg.root if cfg else Path.cwd()
+    paths = record_paths(cfg)
+    allow = list(AGENT_ALLOW_BASH)
+    for key in ("briefs", "research", "journal"):
+        allow += _edit_rule(root, paths[key], tree=True)
+    allow += _edit_rule(root, Path("context"), tree=True)
+    deny = list(AGENT_DENY_BASH)
+    for name in ("longview.yaml", "AGENTS.md", "conventions.md"):
+        deny += _edit_rule(root, Path(name))
+    deny += _edit_rule(root, paths["state"], tree=True)
+    # The files that hold the numbers: changing them is confirm-first, and with web lookups on, a page
+    # carrying planted instructions must not be able to reach them.
+    for key in ("alerts_log", "levels", "prose", "holdings", "bench"):
+        if paths[key] is not None:
+            deny += _edit_rule(root, paths[key])
+    deny = list(dict.fromkeys(deny + ([] if web else WEB_TOOLS)))
+    allow = [r for r in dict.fromkeys(allow + (WEB_ALLOW if web else [])) if r not in deny]
     return {"permissions": {"allow": allow, "deny": deny}}
 
 
-def agent_command(claude: str, web: bool = False) -> List[str]:
+def agent_command(claude: str, web: bool = True, cfg: Optional[Config] = None) -> List[str]:
     return [claude, "-p", AGENT_PROMPT, "--permission-mode", "dontAsk",
-            "--settings", json.dumps(agent_settings(web), separators=(",", ":")),
+            "--settings", json.dumps(agent_settings(cfg, web), separators=(",", ":")),
             "--output-format", "text", "--max-turns", "80", "--no-session-persistence"]
 
 
@@ -136,7 +184,7 @@ def _prune_logs(logs: Path, today: dt.date) -> None:
 
 
 class Runner:
-    def __init__(self, root: Path, job: str, *, agent: Optional[str] = None, web: bool = False,
+    def __init__(self, root: Path, job: str, *, agent: Optional[str] = None, web: bool = True,
                  today: Optional[dt.date] = None, lock_wait: float = LOCK_WAIT, notifier=notify, runner=None):
         self.cfg = load_config(root)
         assert self.cfg.state_dir is not None
@@ -218,14 +266,13 @@ class Runner:
         if not self.agent:
             self.steps["agent"] = "failed: no agent command configured"
             return
-        self.step("agent", agent_command(self.agent, self.web), STEP_TIMEOUT["agent"])
+        self.step("agent", agent_command(self.agent, self.web, self.cfg), STEP_TIMEOUT["agent"])
         if brief and brief.exists():
             self.step("check", _longview_cmd("validate", *ws, "--brief", str(brief)), STEP_TIMEOUT["check"])
         else:
             self.steps["check"] = "failed: brief not found after the agent run"
 
     def _brief_path(self) -> Optional[Path]:
-        from .config import load_notes_config
         notes = load_notes_config(self.cfg)
         return notes.briefs_dir / f"brief-{self.today.isoformat()}.md"
 
@@ -306,7 +353,7 @@ def stable_longview(explicit: Optional[str]) -> str:
 
 
 def plan(root: Path, platform: str, *, longview: str, morning: Optional[str], watch: Optional[str],
-         market_tz: str = MARKET_TZ, agent: Optional[str] = None, web: bool = False,
+         market_tz: str = MARKET_TZ, agent: Optional[str] = None, web: bool = True,
          dest: Optional[Path] = None, path_env: Optional[str] = None, local_tz=None,
          on: Optional[dt.date] = None) -> dict:
     """{files, load: [commands], unload: [commands], notes: [lines], steps: [(name, [(argv, tolerate)])]}
@@ -335,7 +382,7 @@ def plan(root: Path, platform: str, *, longview: str, morning: Optional[str], wa
     def args_for(job: str) -> List[str]:
         a = [longview, "schedule", "run", job, "--workspace", str(root)]
         if job == "brief":
-            a += ["--agent", agent or "claude"] + (["--web"] if web else [])
+            a += ["--agent", agent or "claude"] + ([] if web else ["--no-web"])
         return a
 
     files: Dict[Path, str] = {}
@@ -399,7 +446,7 @@ def plan(root: Path, platform: str, *, longview: str, morning: Optional[str], wa
         unload.append("crontab -e   # then delete the longview lines")
     else:
         raise ConfigError(f"unknown platform {platform!r} (launchd, systemd or cron)")
-    if agent:
+    if agent and morning:
         notes.append("the morning agent run uses `dontAsk` mode with the allow and deny rules printed by "
                      "`longview schedule permissions`; your own Claude Code allow rules apply to it too")
     return {"files": files, "load": load, "unload": unload, "notes": notes, "steps": steps}
@@ -454,7 +501,11 @@ def add_commands(top, ws_help: str) -> None:
     r.add_argument("job", choices=JOBS)
     r.add_argument("--workspace", default=argparse_suppress(), help=ws_help)
     r.add_argument("--agent", help="brief: the agent command to run headless (default: claude)")
-    r.add_argument("--web", action="store_true", help="brief: allow WebSearch and WebFetch in the agent run")
+    r.add_argument("--no-web", dest="web", action="store_false", help="brief: deny WebSearch and WebFetch "
+                   "in the agent run (default: WebSearch, and WebFetch of sec.gov only)")
+    # Job files written before web lookups became the default pass --web; it stays accepted.
+    r.add_argument("--web", dest="web", action="store_true", help=argparse_suppress())
+    r.set_defaults(web=True)
     i = sub.add_parser("install", help="render launchd, systemd or cron files and print how to load them; "
                        "writes only with --write, loads only with --load")
     i.add_argument("--workspace", default=argparse_suppress(), help=ws_help)
@@ -464,16 +515,23 @@ def add_commands(top, ws_help: str) -> None:
     i.add_argument("--watch", default="16:30", help=f"after-close watch, HH:MM in --market-tz (default 16:30); "
                    "'off' to skip")
     i.add_argument("--market-tz", default=MARKET_TZ, help=f"time zone of --watch (default {MARKET_TZ})")
-    i.add_argument("--agent", help="also run the morning-brief skill headless after the morning daily, with "
-                   "this agent command (only `claude` is supported)")
-    i.add_argument("--web", action="store_true", help="let the headless agent use WebSearch and WebFetch")
+    i.add_argument("--agent", default="auto", help="the agent that writes the brief's read after the morning "
+                   "daily: auto (default: claude when it is on PATH), off (tables only), or claude or a path to "
+                   "it (only Claude Code is supported)")
+    i.add_argument("--no-web", dest="web", action="store_false", help="deny WebSearch and WebFetch to the "
+                   "headless agent run (default: WebSearch, and WebFetch of sec.gov only, so the brief can say "
+                   "why a name moved)")
+    i.add_argument("--web", dest="web", action="store_true", help=argparse_suppress())
+    i.set_defaults(web=True)
     i.add_argument("--longview", help="absolute path of the longview executable the timers call "
                    "(default: the one on PATH, if it is a stable install)")
     i.add_argument("--dest", help="write the files here instead of the platform's folder")
     i.add_argument("--write", action="store_true", help="write the files (default: print them only)")
     i.add_argument("--load", action="store_true", help="write the files, then load them with launchctl or "
                    "systemctl --user, replacing a job already loaded (implies --write; not for cron)")
-    sub.add_parser("permissions", help="print the permission rules the headless agent run uses")
+    pp = sub.add_parser("permissions", help="print the permission rules the headless agent run uses")
+    pp.add_argument("--workspace", default=argparse_suppress(), help=ws_help)
+    pp.add_argument("--no-web", dest="web", action="store_false", help="show the rules for a --no-web install")
     sp.set_defaults(run=run_schedule)
 
 
@@ -487,11 +545,37 @@ def _root(args) -> Path:
     return Path(ws).expanduser().resolve() if ws else find_workspace(Path.cwd())
 
 
+def resolve_agent(choice: Optional[str]) -> Tuple[Optional[str], str]:
+    """(absolute agent path or None, why) for `install --agent`."""
+    choice = (choice or "auto").strip()
+    if choice.lower() in ("off", "none"):
+        return None, "--agent off"
+    if choice.lower() == "auto":
+        found = shutil.which("claude")
+        return (str(Path(found).absolute()), "") if found else (None, "no claude on PATH")
+    if Path(choice).name != "claude":
+        raise ConfigError("--agent: only `claude` is supported for the headless morning brief")
+    found = shutil.which(str(Path(choice).expanduser()))
+    if not found:
+        raise ConfigError(f"--agent {choice}: not found or not executable. Give the full path to claude, "
+                          "or --agent off to schedule the tables only")
+    return str(Path(found).absolute()), ""
+
+
 def run_schedule(args) -> int:
     if args.cmd == "permissions":
-        print(json.dumps(agent_settings(False), indent=1))
-        print("with --web, WebSearch and WebFetch move from deny to allow. Mode: dontAsk (anything not "
-              "allowed is denied, never prompted).")
+        try:
+            root = _root(args)
+        except ConfigError:   # no workspace here: show the rules for the paths `longview init` writes
+            root = None
+        cfg = load_config(root) if root else None
+        print(json.dumps(agent_settings(cfg, args.web), indent=1))
+        where = (f"for {cfg.root}" if cfg else "for a workspace with the default paths (no longview.yaml "
+                 "here; run it inside your workspace to see yours)")
+        print(f"These are the rules {where}. Mode: dontAsk (anything not allowed is denied, never "
+              "prompted); deny rules win over any allow, including your own. "
+              + ("WebSearch is allowed and WebFetch only for sec.gov; `install --no-web` denies both."
+                 if args.web else "WebSearch and WebFetch are denied (--no-web)."))
         return 0
     root = _root(args)
     if args.cmd == "run":
@@ -508,11 +592,10 @@ def run_schedule(args) -> int:
         raise ConfigError("--load with --dest: systemctl --user only finds units in its own folders. "
                           "Drop --dest, or use --write and load them yourself")
     args.write = args.write or args.load
-    agent = args.agent
-    if agent and Path(agent).name != "claude":
-        raise ConfigError("--agent: only `claude` is supported for the headless morning brief")
     off = lambda v: None if (v or "").lower() in ("off", "none", "") else v  # noqa: E731
-    p = plan(root, platform, longview=stable_longview(args.longview), morning=off(args.morning),
+    morning = off(args.morning)
+    agent, why = resolve_agent(args.agent) if morning else (None, "")
+    p = plan(root, platform, longview=stable_longview(args.longview), morning=morning,
              watch=off(args.watch), market_tz=args.market_tz, agent=agent, web=args.web,
              dest=Path(args.dest).expanduser() if args.dest else None)
     for path, text in p["files"].items():
@@ -535,4 +618,11 @@ def run_schedule(args) -> int:
         print(f"  {c}")
     for n in p["notes"]:
         print(f"note: {n}")
+    if morning and agent:
+        web = "web search on, pages fetched from sec.gov only" if args.web else "web search off"
+        print(f"morning job: longview daily, then the morning-brief skill headless with {agent} ({web}); "
+              "--agent off schedules the tables only")
+    elif morning:
+        print(f"morning job: longview daily only ({why}); the brief's read is written when you run the "
+              "morning-brief skill")
     return 0 if loaded else 1

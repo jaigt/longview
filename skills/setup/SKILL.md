@@ -134,9 +134,8 @@ anything. Show the result: what the tracker sees, any trip, any failed fetch.
 
 ## 8. Scheduling
 
-Two jobs need no model and run from the machine's own scheduler (launchd on a Mac, systemd or cron on
-Linux): `longview daily` on weekday mornings and `longview watch` after the close. Ask whether they want
-them and at what local time for the morning run. On a yes, do all of it:
+State the default and let them change it: "I'll schedule the brief for 07:00 on weekdays and the watch
+after the close. Say another time, or no." On anything but a no, do all of it, with HH:MM as 07:00 or the time they named:
 
 1. The scheduler needs a `longview` that stays put when the plugin updates. If `command -v longview`
    points into a plugin folder or finds nothing, run the README's
@@ -144,11 +143,13 @@ them and at what local time for the morning run. On a yes, do all of it:
 2. Run `longview schedule install --morning HH:MM --load`. It writes the job files, loads them, and
    prints the commands that remove them. Pass the installed copy with `--longview PATH` if the plugin's
    copy is still first on PATH.
-3. Tell them what is now scheduled, at what times, and repeat the removal commands.
-
-If they use Claude Code and want the brief written unattended, add `--agent claude`: a headless
-morning-brief run after the daily. `longview schedule permissions` shows the narrow permission rules it
-runs under; show them before installing with it.
+3. Tell them in two or three sentences, then repeat the removal commands. What runs when: the morning
+   job on weekdays at their time, and the model-free watch after the US close (install's notes give its
+   local time). Install's `morning job:` line says whether the morning run includes Claude Code. When it
+   does, the morning run writes the whole brief and each run uses their Claude account like any session;
+   it runs with a fixed permission list (`longview schedule permissions` prints it) and cannot change
+   levels, holdings or config. It can search the web and read sec.gov pages; `--no-web` turns that off,
+   and `--agent off` gives the tables only.
 
 On a harness with its own scheduled tasks (Cowork, the Claude desktop app), a scheduled task can run the
 morning-brief skill instead. The weekly screens are run on request or as a scheduled task of the

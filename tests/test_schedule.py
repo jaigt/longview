@@ -2,16 +2,20 @@
 import datetime as dt
 import json
 import plistlib
+import re
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+import yaml
 
 from longview import schedule as S
 from longview.cli import main
-from longview.config import ConfigError
+from longview.config import ConfigError, load_config
 from longview.scaffold import init_workspace
 
 MONDAY = dt.date(2026, 3, 2)
+CLAUDE = "/opt/cc/bin/claude"
 
 
 @pytest.fixture
@@ -19,6 +23,20 @@ def ws(tmp_path):
     root = tmp_path / "ws"
     init_workspace(root)
     return root
+
+
+@pytest.fixture(autouse=True)
+def claude_on_path(monkeypatch):
+    """`install --agent auto` looks for claude on PATH; no test depends on this machine's. Set
+    `found["claude"]` to put one there."""
+    real, found = S.shutil.which, {"claude": None}
+
+    def which(name, *a, **kw):
+        if Path(name).name == "claude":
+            return found["claude"] if name in ("claude", found["claude"]) else None
+        return real(name, *a, **kw)
+    monkeypatch.setattr(S.shutil, "which", which)
+    return found
 
 
 def _plan(ws, platform, tmp_path, **kw):
@@ -84,15 +102,148 @@ def test_install_prints_and_writes_nothing_without_write(ws, tmp_path, capsys):
     assert "not written; add --write" in out and "nothing is loaded until you run, yourself" in out
 
 
-def test_agent_command_never_bypasses_permissions():
-    cmd = S.agent_command("/usr/local/bin/claude")
+def _settings(cmd):
+    return json.loads(cmd[cmd.index("--settings") + 1])["permissions"]
+
+
+def test_agent_command_never_bypasses_permissions(ws):
+    cmd = S.agent_command("/usr/local/bin/claude", cfg=load_config(ws))
     assert cmd[cmd.index("--permission-mode") + 1] == "dontAsk"
     assert not any("bypass" in c.lower() or "skip-permissions" in c for c in cmd)
-    settings = json.loads(cmd[cmd.index("--settings") + 1])
-    assert "WebFetch" in settings["permissions"]["deny"] and "WebFetch" not in settings["permissions"]["allow"]
-    assert "Edit(./alerts-log.md)" in settings["permissions"]["deny"]
-    web = S.agent_settings(web=True)["permissions"]
-    assert "WebSearch" in web["allow"] and "WebSearch" not in web["deny"]
+    rules = _settings(cmd)
+    # web search, and fetches from sec.gov only: bare WebFetch is neither allowed nor denied (dontAsk denies it)
+    assert [r for r in rules["allow"] if r.startswith("Web")] == ["WebSearch", "WebFetch(domain:sec.gov)", "WebFetch(domain:www.sec.gov)"]
+    assert not [r for r in rules["deny"] if r.startswith("Web")]
+    assert "Edit(./alerts-log.md)" in rules["deny"]
+    off = S.agent_settings(load_config(ws), web=False)["permissions"]
+    assert {"WebSearch", "WebFetch"} <= set(off["deny"]) and not [r for r in off["allow"] if r.startswith("Web")]
+
+
+def _matches(rule, command):
+    """Claude Code's Bash rule wildcard, approximately: `*` matches any run of characters."""
+    pattern = rule[len("Bash("):-1]
+    return re.fullmatch(".*".join(map(re.escape, pattern.split("*"))), command) is not None
+
+
+def test_reset_clock_is_allowed_and_tracker_set_is_denied(ws):
+    rules = S.agent_settings(load_config(ws))["permissions"]
+    assert "Bash(longview tracker reset-clock *)" in rules["allow"]
+    denies = [r for r in rules["deny"] if r.startswith("Bash(")]
+    for cmd in ('longview tracker reset-clock ABC "Tier 1" --on 2026-03-02',
+                'longview tracker --workspace . reset-clock ABC "Tier 1"'):
+        assert not [r for r in denies if _matches(r, cmd)], cmd
+    for cmd in ("longview tracker set ABC --fair 100", "longview tracker --workspace . set ABC --fair 100"):
+        assert [r for r in denies if _matches(r, cmd)], cmd
+
+
+def test_agent_rules_parse_and_no_rule_is_both_allowed_and_denied(ws):
+    cfg = load_config(ws)
+    for cfg_, web in ((cfg, True), (cfg, False), (None, True), (None, False)):
+        rules = _settings(S.agent_command(CLAUDE, web, cfg_))
+        assert rules["allow"] and rules["deny"] and not set(rules["allow"]) & set(rules["deny"])
+        assert "Bash(longview tracker set *)" in rules["deny"]
+    rules = S.agent_settings(cfg)["permissions"]
+    for f in ("context/levels.yaml", "context/watch-config.md", "holdings.yaml", "context/bench.md"):
+        assert f"Edit(./{f})" in rules["deny"], f
+    assert "Edit(./context/**)" in rules["allow"] and "Edit(./briefs/**)" in rules["allow"]
+
+
+def test_agent_rules_follow_the_workspace_paths(ws, tmp_path):
+    raw = yaml.safe_load((ws / "longview.yaml").read_text())
+    raw["paths"].update({"levels": "numbers/lv.yaml", "prose": "notes/why.md", "briefs": "daily",
+                         "holdings": "../shared/positions.yaml"})
+    (ws / "longview.yaml").write_text(yaml.safe_dump(raw))
+    rules = S.agent_settings(load_config(ws))["permissions"]
+    shared = (tmp_path / "shared" / "positions.yaml").resolve()
+    for rule in ("Edit(./numbers/lv.yaml)", "Edit(./notes/why.md)", f"Edit(/{shared})"):
+        assert rule in rules["deny"], rule
+    assert "Edit(./context/levels.yaml)" not in rules["deny"] and "Edit(./holdings.yaml)" not in rules["deny"]
+    assert "Edit(./daily/**)" in rules["allow"] and "Edit(./briefs/**)" not in rules["allow"]
+    assert not set(rules["allow"]) & set(rules["deny"])
+
+
+def test_permissions_prints_the_workspace_rules(ws, tmp_path, capsys, monkeypatch):
+    raw = yaml.safe_load((ws / "longview.yaml").read_text())
+    raw["paths"]["levels"] = "numbers/lv.yaml"
+    (ws / "longview.yaml").write_text(yaml.safe_dump(raw))
+    assert main(["schedule", "permissions", "--workspace", str(ws)]) == 0
+    out = capsys.readouterr().out
+    rules = json.loads(out[:out.rindex("}") + 1])["permissions"]
+    assert "Edit(./numbers/lv.yaml)" in rules["deny"] and "WebFetch(domain:sec.gov)" in rules["allow"]
+    assert f"for {ws.resolve()}" in out
+    assert main(["schedule", "permissions", "--workspace", str(ws), "--no-web"]) == 0
+    out = capsys.readouterr().out
+    assert "WebFetch" in json.loads(out[:out.rindex("}") + 1])["permissions"]["deny"]
+    monkeypatch.chdir(tmp_path)   # no workspace: the rules for the paths `longview init` writes
+    assert main(["schedule", "permissions"]) == 0
+    out = capsys.readouterr().out
+    assert "Edit(./context/levels.yaml)" in out and "default paths" in out
+
+
+# ---------------------------------------------------------------- install --agent and --no-web
+def _install_one(ws, tmp_path, *extra):
+    code = main(["schedule", "install", "--workspace", str(ws), "--platform", "launchd", "--dest",
+                 str(tmp_path / "units"), "--longview", "/opt/lv/bin/longview", "--watch", "off", "--write", *extra])
+    (unit,) = (tmp_path / "units").glob("*.plist")
+    return code, plistlib.loads(unit.read_bytes())
+
+
+def test_install_auto_schedules_the_agent_when_claude_is_on_path(ws, tmp_path, claude_on_path, capsys):
+    claude_on_path["claude"] = CLAUDE
+    code, job = _install_one(ws, tmp_path)
+    out = capsys.readouterr().out
+    assert code == 0 and job["ProgramArguments"][3] == "brief"
+    assert job["ProgramArguments"][-2:] == ["--agent", CLAUDE]
+    assert job["EnvironmentVariables"]["PATH"].split(":")[1] == "/opt/cc/bin"
+    assert (f"morning job: longview daily, then the morning-brief skill headless with {CLAUDE} (web search on, "
+            "pages fetched from sec.gov only); --agent off schedules the tables only") in out
+
+
+def test_install_auto_without_claude_schedules_the_tables_only(ws, tmp_path, capsys):
+    code, job = _install_one(ws, tmp_path)
+    out = capsys.readouterr().out
+    assert code == 0 and job["ProgramArguments"][3] == "daily" and "--agent" not in job["ProgramArguments"]
+    assert ("morning job: longview daily only (no claude on PATH); the brief's read is written when you run "
+            "the morning-brief skill") in out
+
+
+def test_install_agent_off_ignores_claude_on_path(ws, tmp_path, claude_on_path, capsys):
+    claude_on_path["claude"] = CLAUDE
+    code, job = _install_one(ws, tmp_path, "--agent", "off")
+    assert code == 0 and job["ProgramArguments"][3] == "daily"
+    assert "morning job: longview daily only (--agent off)" in capsys.readouterr().out
+
+
+def test_install_no_web_is_written_into_the_job(ws, tmp_path, claude_on_path, capsys):
+    claude_on_path["claude"] = CLAUDE
+    code, job = _install_one(ws, tmp_path, "--agent", "claude", "--no-web")
+    assert code == 0 and job["ProgramArguments"][-3:] == ["--agent", CLAUDE, "--no-web"]
+    assert "(web search off)" in capsys.readouterr().out
+
+
+def test_install_explicit_claude_must_exist_and_other_agents_are_refused(ws, tmp_path, capsys):
+    assert main(["schedule", "install", "--workspace", str(ws), "--agent", "claude"]) == 2
+    assert "--agent off" in capsys.readouterr().err
+    assert main(["schedule", "install", "--workspace", str(ws), "--agent", "codex"]) == 2
+    assert "only `claude` is supported" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("flags,web", [([], True), (["--web"], True), (["--no-web"], False)])
+def test_run_brief_web_follows_the_flags_and_old_job_files_get_web(ws, monkeypatch, flags, web):
+    seen = {}
+
+    def fake(self, cmd, timeout):
+        if cmd[1] == "-p":
+            seen["rules"] = _settings(cmd)
+        elif cmd[3] == "daily":
+            (ws / "briefs" / f"brief-{dt.date.today().isoformat()}.md").write_text("x")
+        return 0
+    monkeypatch.setattr(S.Runner, "_subprocess", fake)
+    # what a job file written by 0.2.x calls: --agent claude, and --web only if it was given at install
+    assert main(["schedule", "run", "brief", "--workspace", str(ws), "--agent", "/bin/claude", *flags]) == 0
+    assert ("WebSearch" in seen["rules"]["allow"]) is web and ("WebFetch" in seen["rules"]["deny"]) is not web
+    assert ("WebFetch(domain:sec.gov)" in seen["rules"]["allow"]) is web and "WebFetch" not in seen["rules"]["allow"]
+    assert "Edit(./context/levels.yaml)" in seen["rules"]["deny"]
 
 
 # ---------------------------------------------------------------- runner

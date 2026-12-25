@@ -148,8 +148,8 @@ Exit codes: 0 ok, 1 a data failure or problems found, 2 a configuration or usage
 
 ## Scheduling
 
-Two jobs need no model and run from your computer's own scheduler: `longview daily` on weekday
-mornings, and `longview watch` after the US close. From inside your workspace:
+Two jobs run from your computer's own scheduler: the morning brief on weekday mornings, and the
+model-free `longview watch` after the US close. From inside your workspace:
 
 ```
 longview schedule install                       # prints the files it would write; changes nothing
@@ -177,30 +177,27 @@ run. It never edits your crontab: for cron, paste the lines from the file it wri
 
 ### The morning brief, unattended (Claude Code)
 
-`--agent claude` adds a headless Claude Code run of the morning-brief skill after the morning
-`longview daily`, followed by a model-free `longview validate --brief`, so a brief the agent left
-unfinished shows up as a failure:
+The morning job runs `longview daily`, then, if `claude` is on your PATH at install, a headless
+Claude Code run of the morning-brief skill that writes the read, then `longview validate --brief`, so an
+unfinished brief shows up as a failure. Install prints which it chose. Claude Code is the only agent
+supported today. `--agent off` schedules the tables only; `--agent PATH` names a `claude` off your PATH.
 
-```
-longview schedule install --morning 07:00 --agent claude --load
-```
-
-The run never bypasses permission checks. It uses `--permission-mode dontAsk`, which denies any tool
-call that is not explicitly allowed instead of asking, with these rules (`longview schedule
+The run never bypasses permission checks. `--permission-mode dontAsk` denies any tool call that is
+not allowed instead of asking. The rules follow your `longview.yaml` paths (`longview schedule
 permissions` prints them):
 
 - allowed: the `longview` commands the brief uses (`daily`, `validate`, `status`, `journal due`,
-  `tracker check|symbols|render`, `edgar`, `valuation`, `screen`, `quotes fetch`, `snapshot diff`), and
-  edits under `briefs/`, `research/`, `context/`, `journal/` and to `holdings.yaml`;
-- denied: `longview init`, `tracker clock`, `tracker render --commit`, `--accept-alerts-log` and
-  `schedule`; edits to `longview.yaml`, `alerts-log.md`, `AGENTS.md`, `conventions.md` and `state/`;
-  and WebSearch and WebFetch, unless you install with `--web` so the brief can look up why a name moved.
+  `tracker check|symbols|render|reset-clock`, `edgar`, `valuation`, `screen`, `quotes fetch`,
+  `snapshot diff`), edits under `briefs/`, `research/`, `context/` and `journal/`, WebSearch to say
+  why a name moved, and WebFetch of sec.gov pages only (`--no-web` denies both);
+- denied: `longview init`, `tracker set`, `tracker clock`, `tracker render --commit`,
+  `--accept-alerts-log` and `schedule`; edits to the levels, prose, holdings and bench files,
+  `longview.yaml`, `alerts-log.md`, `AGENTS.md`, `conventions.md` and `state/`, so nothing read on the
+  web can change a level, a fair value or a position.
 
-This is the narrowest setup Claude Code's documentation supports for an unattended run. `dontAsk`
-turns every unlisted action into a denial rather than a prompt nobody will answer, and the deny rules
-win over any allow. Two limits remain: file reads inside the workspace and read-only shell commands are
-allowed in `dontAsk` mode, and allow rules in your own `~/.claude/settings.json` also apply to the run,
-so keep those narrow. Headless runs are billed to your Claude account like any other session.
+Deny rules win over any allow, your own included. Two limits remain: `dontAsk` allows reads and
+read-only shell commands, and your own `~/.claude/settings.json` allow rules apply too, so keep those
+narrow. Each run uses your Claude account like any other session.
 
 ## Changing the method
 
@@ -247,4 +244,6 @@ with their source.
   otherwise.
 - No free source of earnings-call transcripts that permits this use is included.
 - All data stays in your workspace folder. longview has no server and sends nothing anywhere except
-  the requests to Yahoo Finance and the SEC described above.
+  the requests to Yahoo Finance and the SEC described above. A scheduled or interactive agent run
+  sends what any Claude Code session sends to Anthropic, and with web search on (the scheduled default;
+  `--no-web` turns it off) its search queries, which can name your tickers, go to the search provider.
