@@ -36,7 +36,7 @@ def resolve_role(cfg: Config, sym: str, explicit: object = None, asset_type: obj
 
 
 def load_holdings(path: Path, cfg: Config, quotes: Dict[str, dict], warnings: Optional[List[str]] = None) -> dict:
-    """`warnings`, when given, collects one line per cash-equivalent symbol that has no quote."""
+    """`warnings`, when given, collects a line for each holding that has no quote."""
     data = yaml.safe_load(Path(path).read_text()) or {}
     out: Dict[str, dict] = {}
     unquoted: set = set()
@@ -58,10 +58,12 @@ def load_holdings(path: Path, cfg: Config, quotes: Dict[str, dict], warnings: Op
             cost = float(e.get("cost_basis") or 0)
             last = q.get("last") or q.get("prev_close") or cost
             prev = q.get("prev_close")
+            if qty and not (q.get("last") or prev) and warnings is not None:
+                warnings.append(f"{sym} (sleeve {key}): no quote; valued at " + ("its cost basis" if cost else "$0 (no cost basis either)"))
             mv = qty * last
             names[sym] = {"qty": qty, "mv": mv, "avg": cost,
                           "day_pnl": qty * (q["last"] - prev) if q.get("last") and prev else None,
-                          "open_pnl": mv - qty * cost if cost else None,
+                          "open_pnl": mv - qty * cost if cost and (q.get("last") or prev) else None,
                           "role": resolve_role(cfg, sym, e.get("role"))}
             invested += mv
         out[key] = {"invested": invested, "cash": cash, "names": names, "total": invested + cash}

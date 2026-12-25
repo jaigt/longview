@@ -133,6 +133,31 @@ def test_quotes_foreign_listing_priced_from_home_close_and_fx(data_ws, cli, monk
     assert row["fair"] == pytest.approx(3000 / 1.3917)
 
 
+def test_a_holding_priced_from_its_home_listing_is_valued_at_that_price_not_cost(data_ws, cli, monkeypatch, run):
+    ws = data_ws[0]
+    _foreign_levels(ws)
+    h = yaml.safe_load((ws / "holdings.yaml").read_text())
+    h["sleeves"]["core"].append({"symbol": "DDD", "shares": 2, "cost_basis": 1500})
+    (ws / "holdings.yaml").write_text(yaml.safe_dump(h))
+    _use(monkeypatch, _provider(**{"DDD.TO": bars({"2026-03-04": 2827.94}),
+                                   "USDCAD=X": bars(dict(zip(DAYS, [1.38, 1.39, 1.3917])))}))
+    assert cli("quotes", "fetch")[0] == 0
+    path = ws / "state" / "quotes" / "quotes-2026-03-04.json"
+    spot = 2827.94 / 1.3917
+    run("render", "--quotes", str(path), "--date", "2026-03-04", "--json", str(ws / "o.json"))
+    w = json.loads((ws / "o.json").read_text())["sizing"]["core"]["weights"]["DDD"]
+    assert w["mv"] == pytest.approx(2 * spot) and w["open_pnl"] == pytest.approx(2 * (spot - 1500))
+    assert w["day_pnl"] is None
+
+
+def test_a_holding_with_no_price_says_it_is_valued_at_cost(data_ws):
+    from longview.config import load_config
+    from longview.holdings import load_holdings
+    ws, warnings = data_ws[0], []
+    load_holdings(ws / "holdings.yaml", load_config(ws), {}, warnings)
+    assert any("no quote; valued at its cost basis" in w for w in warnings), warnings
+
+
 def test_quotes_failed_fx_names_the_dependent_symbol(data_ws, cli, monkeypatch):
     ws = data_ws[0]
     _foreign_levels(ws)

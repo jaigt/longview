@@ -155,6 +155,18 @@ def compute_portfolios(cfg: Config, positions: dict) -> Dict[str, dict]:
     return out
 
 
+def position_quotes(levels: dict, quotes: dict, home: Dict[str, float], fx: Dict[str, float], state: dict) -> dict:
+    """Quotes for valuing holdings: a `spot_from` name gets the spot its tracker row uses. No previous
+    close comes with it, so its day P&L stays unknown."""
+    rates = {**state.get("fx", {}), **fx}
+    out = dict(quotes)
+    for sym, n in levels["names"].items():
+        src = n.get("spot_from")
+        if src and src["home"].upper() in home and rates.get(src["fx"].upper()):
+            out[sym] = {"last": home[src["home"].upper()] / rates[src["fx"].upper()]}
+    return out
+
+
 def compute(cfg: Config, levels: dict, quotes: dict, home: Dict[str, float], fx: Dict[str, float],
             state: dict, today: dt.date, positions: dict, alerts: List[dict],
             session: Optional[str] = None) -> dict:

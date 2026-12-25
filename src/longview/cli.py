@@ -376,7 +376,7 @@ def run_tracker(args) -> int:
     fx.update(T.kv_list(args.fx))
     today = T.parse_date(args.date)
     state = ws.load_state()
-    positions, pos_warnings = _positions(args.positions, cfg, quotes)
+    positions, pos_warnings = _positions(args.positions, cfg, T.position_quotes(levels, quotes, home, fx, state))
     prior = [d for d in state.get("runs", {}) if d < today.isoformat()]
     alerts = ws.alerts_since(max(prior) if prior else None, today) if args.cmd == "render" else []
     res = T.compute(cfg, levels, quotes, home, fx, state, today, positions, alerts, session=_session(args))
@@ -426,7 +426,7 @@ def run_snapshot(args) -> int:
     fx.update(T.kv_list(args.fx))
     today = T.parse_date(args.date)
     state = ws.load_state()  # read only: a snapshot never advances clocks or writes state
-    positions, pos_warnings = _positions(args.positions, cfg, quotes)
+    positions, pos_warnings = _positions(args.positions, cfg, T.position_quotes(levels, quotes, home, fx, state))
     prior = [d for d in state.get("runs", {}) if d < today.isoformat()]
     alerts = ws.alerts_since(max(prior) if prior else None, today)
     res = T.compute(cfg, levels, quotes, home, fx, state, today, positions, alerts, session=_session(args))

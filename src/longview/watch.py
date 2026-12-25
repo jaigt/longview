@@ -75,8 +75,8 @@ def run_watch(args) -> int:
         try:
             quotes = T.load_quotes([str(path)], [])
             home, fx = _quote_extras([str(path)])
-            positions, pos_warnings = _positions(None, cfg, quotes)
             state = ws.load_state()
+            positions, pos_warnings = _positions(None, cfg, T.position_quotes(levels, quotes, home, fx, state))
             tres = T.compute(cfg, levels, quotes, home, fx, state, dt.date.fromisoformat(session),
                              positions, [])
             tres["warnings"] = pos_warnings + tres["warnings"]

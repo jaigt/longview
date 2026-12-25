@@ -292,7 +292,7 @@ class DailyRun:
             raise StageFailed(f"{runs[-1]} is already committed; committing the earlier {self.D} would rewind the "
                               "baseline (use --no-commit to preview it)")
         self.already = self.D in state.get("runs", {})
-        positions, pos_warnings = _positions(None, self.cfg, self.quotes)
+        positions, pos_warnings = _positions(None, self.cfg, T.position_quotes(self.levels, self.quotes, self.home, self.fx, state))
         prior = [d for d in runs if d < self.D]
         self.last_commit = max(prior) if prior else None
         alerts = self.ws.alerts_since(self.last_commit, self.date)
